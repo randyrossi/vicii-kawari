@@ -1,5 +1,5 @@
 # Make this match define in util.h
-VERSION=1.6
+VERSION=1.7
 
 all: kawari_util_$(VERSION)
 
@@ -10,6 +10,7 @@ kawari_util_$(VERSION): subdirs
 	c1541 -attach kawari_util_$(VERSION).d64 -write config/quick/quickswitch.prg qs
 	c1541 -attach kawari_util_$(VERSION).d64 -write config/rgbed/rgbed.prg rgbed
 	c1541 -attach kawari_util_$(VERSION).d64 -write config/comped/comped.prg comped
+	c1541 -attach kawari_util_$(VERSION).d64 -write config/colcreator/colcreator.prg colcreator
 	c1541 -attach kawari_util_$(VERSION).d64 -write config/eepromed/eepromed.prg eepromed
 	c1541 -attach kawari_util_$(VERSION).d64 -write tests/regtest/regtest.prg regtest
 	c1541 -attach kawari_util_$(VERSION).d64 -write tests/mathtest/mathtest.prg mathtest

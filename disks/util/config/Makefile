@@ -15,12 +15,14 @@ subdirs:
 	$(MAKE) -C rgbed
 	$(MAKE) -C eepromed
 	$(MAKE) -C comped
+	$(MAKE) -C colcreator
 	$(MAKE) -C timeed
 	$(MAKE) -C quick
 
 clean:
 	$(MAKE) -C rgbed clean
 	$(MAKE) -C comped clean
+	$(MAKE) -C colcreator clean
 	$(MAKE) -C eepromed clean
 	$(MAKE) -C timeed clean
 	$(MAKE) -C quick clean
