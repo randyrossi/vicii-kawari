@@ -19,5 +19,12 @@ set_false_path -from clk_dot4x_ntsc -to clk_col16x_ntsc
 set_false_path -from clk_dot4x_pal -to clk_col16x_pal
 set_false_path -from clk_dot4x_pal -to clk_dvi_pal
 set_false_path -from clk_dot4x_ntsc -to clk_dvi_ntsc
-set_false_path -from clk_dvi_pal -to clk_dvi10x_pal
-set_false_path -from clk_dvi_ntsc -to clk_dvi10x_ntsc
+
+# TMDS outputs are LVDS x1 bypass (unregistered).  Timing the flop-to-pad
+# route lets us screen seeds on output delay.  The -max value is a knob, not
+# a board number: it is negative because the launch clock insertion delay
+# (~5.3-5.5ns) is charged to the path.  -4.0 caps the flop-to-pad route at
+# about 1.5ns.  The placer does not move the flops in response to this, so
+# treat it as a pass/fail check when picking seeds.  See TMDS.md.
+set_output_delay -clock clk_dvi10x_pal -max -4.0 [get_ports {tmds_data_r tmds_data_g tmds_data_b tmds_clock}]
+set_output_delay -clock clk_dvi10x_pal -min 0 [get_ports {tmds_data_r tmds_data_g tmds_data_b tmds_clock}]

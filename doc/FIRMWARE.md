@@ -61,6 +61,7 @@ Download firmware updates here: [README.md](../disks/util/flash/README.md)
 
 Version | Notes
 --------|--------
+1.20    | Fixed Sprite-background collisions on hires, 6502-coprocessor, DVI regression fix, opional enhanced multic color mode
 1.19    | Fixed DRAM refresh pattern not matching original chip (to support SPL HD-64 HDMI Modulator). Some internal optimizations.
 1.17    | Added 480p/576p version of DVI firmware for monitors that don't like to sync to the default. Also cenetered stuff better.  Added LUMACODE experimental feature.
 1.16    | Fixed 2 blitter bugs. Added IRQ status/control bits for DMA operations.
