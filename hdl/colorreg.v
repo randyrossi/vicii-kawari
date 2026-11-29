@@ -49,18 +49,20 @@ module COLOR_REGS
 `ifndef SIMULATOR_BOARD
   initial $readmemb ("colors.bin", ram_dual_port);
 `else
-  `ifdef HIRES_BITMAP3
+  `ifdef HIRES_TEST_000
+    initial $readmemb ("colors.bin", ram_dual_port);
+  `endif
+  `ifdef HIRES_TEST_001
+    initial $readmemb ("colors.bin", ram_dual_port);
+  `endif
+  `ifdef HIRES_TEST_011
     initial $readmemb ("640colors.bin", ram_dual_port);
-  `else
-    `ifdef HIRES_BITMAP2
-      initial $readmemb ("320colors.bin", ram_dual_port);
-    `else
-      `ifdef HIRES_BITMAP4
-        initial $readmemb ("160colors.bin", ram_dual_port);
-      `else
-        initial $readmemb ("colors.bin", ram_dual_port);
-      `endif
-    `endif
+  `endif
+  `ifdef HIRES_TEST_010
+    initial $readmemb ("320colors.bin", ram_dual_port);
+  `endif
+  `ifdef HIRES_TEST_100
+    initial $readmemb ("160colors.bin", ram_dual_port);
   `endif
 `endif
 

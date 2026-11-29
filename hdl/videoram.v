@@ -39,19 +39,19 @@ module VIDEO_RAM
 (* ram_style = "block" *) reg [data_width-1:0] ram_dual_port[2**addr_width-1:0];
 
 `ifdef SIMULATOR_BOARD
-`ifdef HIRES_TEXT
+`ifdef HIRES_TEST_000
 initial $readmemh ("hires000.hex", ram_dual_port);
 `endif
-`ifdef HIRES_BITMAP1
+`ifdef HIRES_TEST_001
 initial $readmemh ("hires001.hex", ram_dual_port);
 `endif
-`ifdef HIRES_BITMAP2
+`ifdef HIRES_TEST_010
 initial $readmemh ("hires010.hex", ram_dual_port);
 `endif
-`ifdef HIRES_BITMAP3
+`ifdef HIRES_TEST_011
 initial $readmemh ("hires011.hex", ram_dual_port);
 `endif
-`ifdef HIRES_BITMAP4
+`ifdef HIRES_TEST_100
 initial $readmemh ("hires100.hex", ram_dual_port);
 `endif
 `endif
