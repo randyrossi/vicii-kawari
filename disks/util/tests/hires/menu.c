@@ -17,6 +17,7 @@ void main_menu(void)
 
     HIRES_ON();
 
+    RUN_TEST(test_80col);
     RUN_TEST(test_160x200x16);
     RUN_TEST(test_320x200x16);
     RUN_TEST(test_640x200x4);

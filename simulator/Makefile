@@ -103,8 +103,8 @@ VTOP_DEPS = vicii_ipc.o libvicii_ipc.so $(VERILOG_SOURCES) sim_main.cpp vicii_ip
 
 VI_INC = ../hdl/registers_eeprom.vi ../hdl/registers_ram.vi ../hdl/registers_common.vi ../hdl/registers_eeprom.vi ../hdl/registers_flash.vi
 
-# Use -DHIRES_TEXT -DHIRES_BITMAP1 -DHIRES_BITMAP2 -DHIRES_BITMAP3 -DHIRES_BITMAP4 for other modes
-# Add -DVIC_ROLL=1 for vic_roll branch
+# Add -DHIRES_TEST_XXX to verilator compile line, where XXX is binary hires mode to test simulated modes
+# NOTE: Some HIRES_TEST_XXX modes need CONFIGURABLE_RGB to look correct
 obj_dir/Vtop: gen_config $(VTOP_DEPS) $(VI_INC)
 	@(./gen_config $(NTSC_RES) $(PAL_RES) $(SIM_CONFIG) > ../hdl/config.vh)
 	$(VERILATOR) -D$(KAWARI_FLAGS) --top-module top --trace -cc  --exe \

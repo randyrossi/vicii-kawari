@@ -805,7 +805,7 @@ begin
 `ifdef SIMULATOR_BOARD
         extra_regs_activated <= 1'b1;
 `ifdef HIRES_MODES
-`ifdef HIRES_TEXT
+`ifdef HIRES_TEST_000
         // Test mode 0 : Text
         hires_enabled <= 1'b1;
         hires_allow_bad <= 1'b0;
@@ -820,7 +820,7 @@ begin
         hires_cursor_hi <= 8'h18;
         hires_cursor_lo <= 8'h00;
 `endif
-`ifdef HIRES_BITMAP1
+`ifdef HIRES_TEST_001
         hires_enabled <= 1'b1;
         hires_allow_bad <= 1'b0;
         hires_mode <= 3'b001;
@@ -830,7 +830,7 @@ begin
         // color table @8000(2K)
         hires_color_base <= 4'b1000;
 `endif
-`ifdef HIRES_BITMAP2
+`ifdef HIRES_TEST_010
         hires_enabled <= 1'b1;
         hires_allow_bad <= 1'b0;
         hires_mode <= 3'b010;
@@ -838,7 +838,7 @@ begin
         hires_matrix_base <= 4'b0000; // 32k bank
         hires_color_base <= 4'b0000; // ignored
 `endif
-`ifdef HIRES_BITMAP3
+`ifdef HIRES_TEST_011
         hires_enabled <= 1'b1;
         hires_allow_bad <= 1'b0;
         hires_mode <= 3'b011;
@@ -846,7 +846,7 @@ begin
         hires_matrix_base <= 4'b0000; // 32k bank
         hires_color_base <= 4'b0000; // 4 color bank
 `endif
-`ifdef HIRES_BITMAP4
+`ifdef HIRES_TEST_100
         hires_enabled <= 1'b1;
         hires_allow_bad <= 1'b0;
         hires_mode <= 3'b100;

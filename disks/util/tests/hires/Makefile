@@ -4,6 +4,7 @@ OBJS=main.o \
      menu.o \
      ../../common/util.o \
      ../../common/hires.o \
+     test_80col.o \
      test_160x200x16.o \
      test_320x200x16.o \
      test_640x200x4.o \

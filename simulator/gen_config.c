@@ -208,6 +208,7 @@ int main(int argc, char* argv[]) {
 	    case 5:
                     // Test we don't have to output RGB to have DVI
 		    with_dvi(d);
+		    configurable_rgb(d);
 		    break;
 
             // Don't need LUMA/CHROMA, can have memory without hires
@@ -215,13 +216,13 @@ int main(int argc, char* argv[]) {
 		    with_dvi(d);
 		    //configurable_rgb(d);
 		    //configurable_lumas(d);
-		    //configurable_timing(d);
                     with_64k(d);
 		    break;
 
             // Flash but no eeprom
 	    case 7:
 		    gen_luma_chroma(d);
+		    configurable_lumas(d);
                     have_flash(d);
 		    break;
 
