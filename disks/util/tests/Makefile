@@ -11,6 +11,7 @@ subdirs:
 	$(MAKE) -C blitter
 	$(MAKE) -C hires
 	$(MAKE) -C sprcoll
+	$(MAKE) -C caps
 
 clean:
 	$(MAKE) -C lumatest clean
@@ -23,3 +24,4 @@ clean:
 	$(MAKE) -C blitter clean
 	$(MAKE) -C hires clean
 	$(MAKE) -C sprcoll clean
+	$(MAKE) -C caps clean

@@ -457,17 +457,17 @@
 `define MODE_INV_EXTENDED_BG_COLOR_STANDARD_BITMAP     3'b110
 `define MODE_INV_EXTENDED_BG_COLOR_MULTICOLOR_BITMAP   3'b111
 
-// Low byte
+// CAP_LO
 `define CAP_RGB_BIT 0
 `define CAP_DVI_BIT 1
 `define CAP_COMP_BIT 2
 `define CAP_CONFIG_RGB_BIT 3
 `define CAP_CONFIG_LUMA_BIT 4
-`define CAP_CONFIG_TIMING_BIT 5
+`define CAP_RESERVED 5 // unused
 `define CAP_PERSIST_BIT 6
 `define CAP_HIRES_BIT 7
 
-// High byte
+// CAP_HI
 `define CAP_COPROC_BIT 0
 
 `ifdef GEN_RGB
@@ -497,7 +497,7 @@
 `define HAS_CONFIG_RGB_CAP 1'b0
 `endif
 
-`ifdef CONFIGURABLE_LUMA
+`ifdef CONFIGURABLE_LUMAS
 `define HAS_CONFIG_LUMA_CAP 1'b1
 `ifndef WITH_EXTENSIONS
 `define WITH_EXTENSIONS 1'b1

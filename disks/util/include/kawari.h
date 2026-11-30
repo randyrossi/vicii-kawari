@@ -68,7 +68,7 @@
 #define CURSOR_HI 0x86 // not persisted
 #define CAP_LO 0x87 // not persisted
 #define CAP_HI 0x88 // not persisted
-#define TIMING_CHANGE 0x89 // not persisted
+// 0x89 unused not persisted
 #define VARIANT 0x90 // not persisted
 #define LUMA_START 0xa0 // since v.0xff
 #define PHASE_START 0xb0 // since v.0xff
@@ -109,14 +109,17 @@
 #define BOARD_REV_4LH  4   // a.k.a. mini Efinix
 #define BOARD_REV_4LG  5   // a.k.a. large Efinix
 
+// CAP_LO bits
 #define CAP_RGB_BIT 1
 #define CAP_DVI_BIT 2
 #define CAP_COMP_BIT 4
 #define CAP_CONFIG_RGB_BIT 8
 #define CAP_CONFIG_LUMA_BIT 16
-#define CAP_CONFIG_TIMING_BIT 32
+// 32 unused
 #define CAP_PERSIST_BIT 64
 #define CAP_HIRES_BIT 128
 
+// CAP_HI bits
+#define CAP_COPROC_BIT 1
 
 #endif
