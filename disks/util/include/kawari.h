@@ -73,6 +73,10 @@
 #define LUMA_START 0xa0 // since v.0xff
 #define PHASE_START 0xb0 // since v.0xff
 #define AMPLITUDE_START 0xc0 // since v.0xff
+#define EXT_PALETTE_START 0xd0 // not persisted, 8 palettes x 4 x 4 bits
+#define SPRITE_ENH 0xe0 // not persisted, enhanced sprite enable bits
+#define SPRITE_ENH_BASE_MSB 0xe1 // not persisted, bit 8 of each sprite's plane base
+#define SPRITE_ENH_BASE 0xe8 // not persisted, 0xe8-0xef plane base of sprites 0-7
 
 // For DISPLAY_FLAGS (LO BYTE)
 #define DISPLAY_SHOW_RASTER_LINES_BIT 1
@@ -121,5 +125,6 @@
 
 // CAP_HI bits
 #define CAP_COPROC_BIT 1
+#define CAP_ENH_SPRITES_BIT 2
 
 #endif

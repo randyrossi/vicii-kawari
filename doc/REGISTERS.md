@@ -719,7 +719,11 @@ Location | Name | Since | Description | Capability Requirement | Can be saved?
 0xb0 - 0xbf | PHASE_VALUES | 1.4 | Composite phase values for colors (0-255 representing 0-359 degrees) | CONFIG_COMPOSITE | Y
 0xc0 - 0xcf | AMPL_VALUES | 1.4 | Composite amplitude values for colors (1-15, 0 = no modulation) | CONFIG_COMPOSITE | Y
 0xd0 - 0xdf | EXTENDED_PALETTE_INDICES | 1.20 | Extended palette indices (see Extended Palette Indices) | HIRES_MODES | N
-0xe0 - 0xff |   | UNUSED | Unused | NONE | N/A
+0xe0 | SPRITE_ENH | 1.21 | Enhanced sprite enable bits, one per sprite (see [ENHANCED_SPRITES.md](ENHANCED_SPRITES.md)) | ENHANCED_SPRITES | N
+0xe1 | SPRITE_ENH_BASE_MSB | 1.21 | Bit 8 of the enhanced sprite plane base of each sprite, one bit per sprite (see [ENHANCED_SPRITES.md](ENHANCED_SPRITES.md)) | ENHANCED_SPRITES | N
+0xe2 - 0xe7 |   | UNUSED | Unused | NONE | N/A
+0xe8 - 0xef | SPRITE_ENH_BASE0 - SPRITE_ENH_BASE7 | 1.21 | Low 8 bits of the enhanced sprite plane base of sprites 0 - 7. Planes 1 and 2 of a sprite are in video memory at ((base + sprite pointer) & 511) * 128 (see [ENHANCED_SPRITES.md](ENHANCED_SPRITES.md)) | ENHANCED_SPRITES | N
+0xf0 - 0xff |   | UNUSED | Unused | NONE | N/A
 
 ### RGB Color Registers (For DVI/VGA)
 
@@ -839,7 +843,9 @@ Bit 8 | Has hires modes available
 
 CAP_HI|Description
 ------|--------
-Bit 1-8 | Reserved
+Bit 1 | Has 6502 co-processor
+Bit 2 | Has enhanced sprites (see [ENHANCED_SPRITES.md](ENHANCED_SPRITES.md))
+Bit 3-8 | Reserved
 
 ### Variant Name
 

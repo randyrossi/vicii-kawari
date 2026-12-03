@@ -64,6 +64,13 @@ module pixel_sequencer(
            input extra_regs_activated,
            input [127:0] extended_palettes,
 `endif
+`ifdef ENHANCED_SPRITES
+           // 3 bit pixel value of the active sprite and whether it
+           // is an enhanced sprite pixel. On the same delay schedule
+           // as active_sprite_d.
+           input [2:0] active_sprite_idx_d,
+           input active_sprite_enh_d,
+`endif
            input [3:0] active_sprite_d
        );
 
@@ -121,6 +128,19 @@ reg [3:0] b0c_d2;
 reg [3:0] b1c_d2;
 reg [3:0] b2c_d2;
 reg [3:0] b3c_d2;
+
+`ifdef ENHANCED_SPRITES
+// Enhanced sprite color lookup. The low 3 bits of the sprite's color
+// register select the first of two adjacent 4 entry extended palettes.
+// The 3 bit pixel value indexes the 8 entries starting there (wrapping
+// from the last palette to the first). Value 0 is transparent so the
+// first entry is never shown. See doc/ENHANCED_SPRITES.md
+wire [2:0] enh_sprite_pal;
+wire [4:0] enh_sprite_entry;
+assign enh_sprite_pal = sprite_col_d2[active_sprite_d[2:0]][2:0] +
+                        {2'b0, active_sprite_idx_d[2]};
+assign enh_sprite_entry = {enh_sprite_pal, active_sprite_idx_d[1:0]};
+`endif
 
 wire visible;
 wire visible_d;
@@ -375,6 +395,11 @@ begin
                             end
                         endcase
                     end else if (sprite_cur_pixel[active_sprite_d[2:0]][1]) begin
+`ifdef ENHANCED_SPRITES
+                        if (active_sprite_enh_d)
+                            pixel_color1 = extended_palettes[{enh_sprite_entry, 2'b00} +: 4];
+                        else
+`endif
                         pixel_color1 = sprite_col_d2[active_sprite_d[2:0]];
 `ifdef HIRES_MODES
                         hires_sprite_active = 1'b1;

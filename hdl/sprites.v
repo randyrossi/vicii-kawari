@@ -79,6 +79,17 @@ module sprites(
            input hires_enabled,
            input hires_is_background_pixel,
 `endif
+`ifdef ENHANCED_SPRITES
+           // Enhanced sprites. See doc/ENHANCED_SPRITES.md
+           // The plane data comes from the hires address generator
+           // (hires_color_data and hires_pixel_data) and is valid on
+           // phi_phase_start_dav following an s-access half cycle.
+           input [7:0] sprite_enh,
+           input [7:0] sprite_plane1_data,
+           input [7:0] sprite_plane2_data,
+           output reg [2:0] active_sprite_idx_d,
+           output reg active_sprite_enh_d,
+`endif
            input imbc_clr,
            input immc_clr,
            input [6:0] sprite_dmachk1,
@@ -125,6 +136,32 @@ reg [7:0] sprite_halt;
 reg [7:0] sprite_mmc_ff;
 reg [7:0] sprite_display;
 reg [31:0] sprite_pixels_shifting [0:`NUM_SPRITES-1];
+
+`ifdef ENHANCED_SPRITES
+// Extra bitplanes for enhanced sprites. These are loaded and shifted
+// in lock step with the low 24 bits of sprite_pixels_shifting which
+// acts as plane 0. They are always zero for a sprite that is not
+// enhanced.
+reg [23:0] sprite_plane1_shifting [0:`NUM_SPRITES-1];
+reg [23:0] sprite_plane2_shifting [0:`NUM_SPRITES-1];
+// {plane2, plane1, plane0} for the pixel in sprite_cur_pixel1 and
+// whether it was produced as an enhanced pixel.
+reg [2:0] sprite_idx1 [`NUM_SPRITES-1:0];
+reg [7:0] sprite_enh1;
+// Values for the active sprite, delayed with active_sprite
+reg [2:0] active_sprite_idx1;
+reg [2:0] active_sprite_idx2;
+reg [2:0] active_sprite_idx3;
+reg [2:0] active_sprite_idx4;
+reg [2:0] active_sprite_idx5;
+reg [2:0] active_sprite_idx6;
+reg active_sprite_enh1;
+reg active_sprite_enh2;
+reg active_sprite_enh3;
+reg active_sprite_enh4;
+reg active_sprite_enh5;
+reg active_sprite_enh6;
+`endif
 
 // Keeps track of mmc for mmc split effect on mmc_ff
 reg [7:0] sprite_mmc_next;
@@ -353,6 +390,10 @@ begin
                          prev_cycle_type == `VIC_LP) begin
                 sprite_halt[prev_sprite_cnt] = `TRUE;
                 sprite_pixels_shifting[prev_sprite_cnt] <= 32'b0;
+`ifdef ENHANCED_SPRITES
+                sprite_plane1_shifting[prev_sprite_cnt] <= 24'b0;
+                sprite_plane2_shifting[prev_sprite_cnt] <= 24'b0;
+`endif
             end else if (cycle_bit == `SPRITE_PIXEL_7 &&
                          (prev_cycle_type == `VIC_HS3 || prev_cycle_type == `VIC_HPI3))
                 sprite_halt[prev_sprite_cnt] = `FALSE;
@@ -380,6 +421,10 @@ begin
             // Top bit is true if there is an active sprite. Lower 3 bits
             // indicate which sprite number is active.
             active_sprite1 = {4'b0};
+`ifdef ENHANCED_SPRITES
+            active_sprite_idx1 = 3'b0;
+            active_sprite_enh1 = 1'b0;
+`endif
             // Shift pixels into sprite_cur_pixel for each sprite.
             // We keep track of which sprite is active for the pixel
             // sequencer when it does its overlap logic.
@@ -398,7 +443,15 @@ begin
                     // make this block keep shifting even though 0's are being
                     // grabbed out of the register.  This keeps our xe_ff in
                     // sync with VICE.
+`ifdef ENHANCED_SPRITES
+                    // The extra planes are zero unless enhanced so this
+                    // is the legacy check for a legacy sprite.
+                    if (sprite_pixels_shifting[n] != 0 || sprite_cur_pixel1[n] != 0 ||
+                            sprite_plane1_shifting[n] != 0 ||
+                            sprite_plane2_shifting[n] != 0) begin
+`else
                     if (sprite_pixels_shifting[n] != 0 || sprite_cur_pixel1[n] != 0) begin
+`endif
                         if (!sprite_halt[n]) begin
                             if (sprite_xe_ff[n]) begin
                                 if (sprite_mmc_next[n]) begin
@@ -408,16 +461,38 @@ begin
                                         sprite_cur_pixel1[n] = sprite_pixels_shifting[n][23:22];
                                     end
                                     sprite_mmc_ff[n] = !sprite_mmc_ff[n];
+`ifdef ENHANCED_SPRITES
+                                    // Multicolor always wins
+                                    sprite_enh1[n] = 1'b0;
+                                end else if (sprite_enh[n]) begin
+                                    // Enhanced sprite. 3 bits per pixel.
+                                    // Bit 1 of cur pixel means opaque just
+                                    // as it does for a legacy hires sprite
+                                    // so priority and collisions work on
+                                    // any non zero pixel value.
+                                    sprite_idx1[n] = {sprite_plane2_shifting[n][23],
+                                                      sprite_plane1_shifting[n][23],
+                                                      sprite_pixels_shifting[n][23]};
+                                    sprite_cur_pixel1[n] = {sprite_idx1[n] != 3'b0, 1'b0};
+                                    sprite_enh1[n] = 1'b1;
+`endif
                                 end else begin
                                     //$display("SPR %d GOT %d (single) FROM %06x",n,
                                     //    {sprite_pixels_shifting[n][23], 1'b0}, sprite_pixels_shifting[n]);
                                     sprite_cur_pixel1[n] = {sprite_pixels_shifting[n][23], 1'b0};
+`ifdef ENHANCED_SPRITES
+                                    sprite_enh1[n] = 1'b0;
+`endif
                                 end
                                 sprite_mmc1[n] <= sprite_mmc_next[n];
                             end
                             sprite_pri1[n] <= sprite_pri[n];
                             if (sprite_xe_ff[n]) begin
                                 sprite_pixels_shifting[n] <= {sprite_pixels_shifting[n][30:0], 1'b0};
+`ifdef ENHANCED_SPRITES
+                                sprite_plane1_shifting[n] <= {sprite_plane1_shifting[n][22:0], 1'b0};
+                                sprite_plane2_shifting[n] <= {sprite_plane2_shifting[n][22:0], 1'b0};
+`endif
                             end
                             if (sprite_xe[n])
                                 sprite_xe_ff[n] = !sprite_xe_ff[n];
@@ -426,8 +501,13 @@ begin
                         end
 
                         // Keep track of active sprite
-                        if (sprite_cur_pixel1[n] != 2'b0)
+                        if (sprite_cur_pixel1[n] != 2'b0) begin
                             active_sprite1 = {1'b1, n[2:0]};
+`ifdef ENHANCED_SPRITES
+                            active_sprite_idx1 = sprite_idx1[n];
+                            active_sprite_enh1 = sprite_enh1[n];
+`endif
+                        end
                     end
                     else begin
                         sprite_active[n] = `FALSE;
@@ -477,6 +557,22 @@ begin
             active_sprite5 <= active_sprite4;
             active_sprite6 <= active_sprite5;
             active_sprite_d <= active_sprite6;
+
+`ifdef ENHANCED_SPRITES
+            active_sprite_idx2 <= active_sprite_idx1;
+            active_sprite_idx3 <= active_sprite_idx2;
+            active_sprite_idx4 <= active_sprite_idx3;
+            active_sprite_idx5 <= active_sprite_idx4;
+            active_sprite_idx6 <= active_sprite_idx5;
+            active_sprite_idx_d <= active_sprite_idx6;
+
+            active_sprite_enh2 <= active_sprite_enh1;
+            active_sprite_enh3 <= active_sprite_enh2;
+            active_sprite_enh4 <= active_sprite_enh3;
+            active_sprite_enh5 <= active_sprite_enh4;
+            active_sprite_enh6 <= active_sprite_enh5;
+            active_sprite_enh_d <= active_sprite_enh6;
+`endif
 `endif // SIMULATOR_BOARD
         end
 
@@ -489,19 +585,40 @@ begin
         // overlaps with dot_rising_1 above.
         if (phi_phase_start_dav) begin
             case (cycle_type)
-                `VIC_HS1, `VIC_LS2, `VIC_HS3:
+                `VIC_HS1, `VIC_LS2, `VIC_HS3: begin
                    if (!aec)
                        sprite_pixels_shifting[sprite_cnt] <=
                            {sprite_pixels_shifting[sprite_cnt][23:0], dbi8[7:0]};
                    else
                        sprite_pixels_shifting[sprite_cnt] <=
                            {sprite_pixels_shifting[sprite_cnt][23:0], last_bus};
+`ifdef ENHANCED_SPRITES
+                   // The hires address generator fetched one byte for
+                   // each extra plane from video ram during the half
+                   // cycle that just ended.
+                   if (sprite_enh[sprite_cnt]) begin
+                       sprite_plane1_shifting[sprite_cnt] <=
+                           {sprite_plane1_shifting[sprite_cnt][15:0], sprite_plane1_data};
+                       sprite_plane2_shifting[sprite_cnt] <=
+                           {sprite_plane2_shifting[sprite_cnt][15:0], sprite_plane2_data};
+                   end else begin
+                       sprite_plane1_shifting[sprite_cnt] <= 24'b0;
+                       sprite_plane2_shifting[sprite_cnt] <= 24'b0;
+                   end
+`endif
+                end
                 // Apparently, the VIC always reads into sprite registers even
                 // when the cycle is idle. Without this, errata by emulamers
                 // part 3 does not work.
-                `VIC_LPI2, `VIC_HPI1, `VIC_HPI3:
+                `VIC_LPI2, `VIC_HPI1, `VIC_HPI3: begin
                     sprite_pixels_shifting[sprite_cnt] <=
                         {sprite_pixels_shifting[sprite_cnt][23:0], dbi8[7:0]};
+`ifdef ENHANCED_SPRITES
+                    // No extra plane fetches on idle sprite cycles
+                    sprite_plane1_shifting[sprite_cnt] <= 24'b0;
+                    sprite_plane2_shifting[sprite_cnt] <= 24'b0;
+`endif
+                end
                 default: ;
             endcase
         end
@@ -549,6 +666,22 @@ begin
             active_sprite5 <= active_sprite4;
             active_sprite6 <= active_sprite5;
             active_sprite_d <= active_sprite6;
+
+`ifdef ENHANCED_SPRITES
+            active_sprite_idx2 <= active_sprite_idx1;
+            active_sprite_idx3 <= active_sprite_idx2;
+            active_sprite_idx4 <= active_sprite_idx3;
+            active_sprite_idx5 <= active_sprite_idx4;
+            active_sprite_idx6 <= active_sprite_idx5;
+            active_sprite_idx_d <= active_sprite_idx6;
+
+            active_sprite_enh2 <= active_sprite_enh1;
+            active_sprite_enh3 <= active_sprite_enh2;
+            active_sprite_enh4 <= active_sprite_enh3;
+            active_sprite_enh5 <= active_sprite_enh4;
+            active_sprite_enh6 <= active_sprite_enh5;
+            active_sprite_enh_d <= active_sprite_enh6;
+`endif
         end
 end
 `endif // SIMULATOR_BOARD

@@ -205,6 +205,16 @@ module registers
            output reg [7:0] hires_cursor_hi,
            output reg [7:0] hires_cursor_lo,
 `endif
+`ifdef ENHANCED_SPRITES
+           // Raw per sprite enhanced sprite enable bits. Consumers must
+           // use this qualified by extra_regs_activated (see vicii.v)
+           output reg [7:0] sprite_enh_en = 8'b0,
+           // Per sprite base added to the sprite pointer to locate the
+           // extra bitplanes. 9 bits per sprite: low 8 bits with sprite 0
+           // in [7:0] and bit 8 with sprite 0 in [0].
+           output reg [63:0] sprite_enh_base_lo = 64'b0,
+           output reg [7:0] sprite_enh_base_hi = 8'b0,
+`endif
 `ifdef WITH_SPI
            output reg    spi_d = 1'b1,
            input         spi_q,
@@ -933,6 +943,11 @@ begin
             hires_color_base <= 4'b0000;
             hires_cursor_hi <= 8'b0;
             hires_cursor_lo <= 8'b0;
+`ifdef ENHANCED_SPRITES
+            sprite_enh_en <= 8'b0;
+            sprite_enh_base_lo <= 64'b0;
+            sprite_enh_base_hi <= 8'b0;
+`endif
             spi_reg_activated <= 1'b0;
 `ifdef HAVE_EEPROM
             state_ctr_reset_for_read <= 1;
@@ -1536,8 +1551,15 @@ begin
                                 flag_port_2_func <= dbi[`FLAG_PORT2_FUNCTION];
                                 flag_regs_overlay <= dbi[`FLAG_REGS_OVERLAY_BIT];
                                 flag_persist <= dbi[`FLAG_PERSIST_BIT];
-                                if (dbi[`FLAG_DISABLE_BIT])
+                                if (dbi[`FLAG_DISABLE_BIT]) begin
                                     extra_regs_activated <= 1'b0;
+`ifdef ENHANCED_SPRITES
+                                    // Enhanced sprites go away with the
+                                    // extensions and must be re-enabled
+                                    // after the next activation.
+                                    sprite_enh_en <= 8'b0;
+`endif
+                                end
                             end
                             `VIDEO_MEM_1_HI:
                                 port_hi_1 <= dbi[7:0];

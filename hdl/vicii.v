@@ -305,6 +305,17 @@ wire hires_allow_bad;
 wire [10:0] hires_raster_x;
 reg hires_badline;
 `endif
+`ifdef ENHANCED_SPRITES
+// Per sprite enhanced (3 bitplane) sprite enable bits. These can
+// only ever be seen as set while kawari extensions are activated.
+wire [7:0] sprite_enh_en;
+wire [63:0] sprite_enh_base_lo;
+wire [7:0] sprite_enh_base_hi;
+wire [7:0] sprite_enh;
+assign sprite_enh = sprite_enh_en & {8{extra_regs_activated}};
+wire [2:0] active_sprite_idx_d;
+wire active_sprite_enh_d;
+`endif
 `endif // WITH_EXTENSIONS
 
 wire idle;
@@ -748,6 +759,13 @@ sprites vic_sprites(
             .hires_enabled(hires_enabled),
             .hires_is_background_pixel(hires_is_background_pixel),
 `endif
+`ifdef ENHANCED_SPRITES
+            .sprite_enh(sprite_enh),
+            .sprite_plane1_data(hires_color_data),
+            .sprite_plane2_data(hires_pixel_data),
+            .active_sprite_idx_d(active_sprite_idx_d),
+            .active_sprite_enh_d(active_sprite_enh_d),
+`endif
             .imbc_clr(imbc_clr),
             .immc_clr(immc_clr),
             .sprite_dmachk1(sprite_dmachk1),
@@ -879,6 +897,15 @@ hires_addressgen vic_hires_addressgen(
                      .phi_phase_start(phi_phase_start),
                      .cycle_num(cycle_num),
                      .hires_mode(hires_mode),
+`ifdef ENHANCED_SPRITES
+                     .cycle_type(cycle_type),
+                     .sprite_cnt(sprite_cnt),
+                     .sprite_ptr_o(sprite_ptr_o),
+                     .sprite_mc_o(sprite_mc_o),
+                     .sprite_enh(sprite_enh),
+                     .sprite_enh_base_lo(sprite_enh_base_lo),
+                     .sprite_enh_base_hi(sprite_enh_base_hi),
+`endif
                      .matrix_base(hires_matrix_base),
                      .char_pixel_base(hires_char_pixel_base),
                      .color_base(hires_color_base),
@@ -1070,6 +1097,11 @@ registers vic_registers(
               .hires_cursor_hi(hires_cursor_hi),
               .hires_cursor_lo(hires_cursor_lo),
 `endif
+`ifdef ENHANCED_SPRITES
+              .sprite_enh_en(sprite_enh_en),
+              .sprite_enh_base_lo(sprite_enh_base_lo),
+              .sprite_enh_base_hi(sprite_enh_base_hi),
+`endif
 `ifdef WITH_SPI
               .spi_d(spi_d),
               .spi_q(spi_q),
@@ -1233,6 +1265,10 @@ pixel_sequencer vic_pixel_sequencer(
 `ifdef WITH_EXTENSIONS
                     .extra_regs_activated(extra_regs_activated),
                     .extended_palettes(extended_palettes),
+`endif
+`ifdef ENHANCED_SPRITES
+                    .active_sprite_idx_d(active_sprite_idx_d),
+                    .active_sprite_enh_d(active_sprite_enh_d),
 `endif
                     .active_sprite_d(active_sprite_d)
                 );
