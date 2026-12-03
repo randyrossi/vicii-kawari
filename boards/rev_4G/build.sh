@@ -64,5 +64,7 @@ do
    else
       VERSION_MAJOR=${MAJ} VERSION_MINOR=${MIN} VARIANT=${VAR} make clean all > build/${VAR}.${MAJ}.${MIN}.log
       cp outflow/vicii.timing.rpt build/${VAR}.${MAJ}.${MIN}.rpt
+      mv outflow ${VAR}.${MAJ}.${MIN}_outflow
+      mv work_pnr ${VAR}.${MAJ}.${MIN}_work_pnr
    fi
 done
