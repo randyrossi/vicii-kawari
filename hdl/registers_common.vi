@@ -238,6 +238,7 @@ reg res;
 
 // Register Read/Write
 reg [5:0] addr_latched;
+wire is_port_2 = (addr_latched[5:0] == `VIDEO_MEM_2_VAL);
 reg addr_latch_done;
 
 `ifdef WITH_EXTENSIONS
@@ -1205,30 +1206,20 @@ begin
                             dbo[7:0] <= port_hi_1;
                         `VIDEO_MEM_1_LO:
                             dbo[7:0] <= port_lo_1;
-                        `VIDEO_MEM_1_VAL:
+                        `VIDEO_MEM_1_VAL, `VIDEO_MEM_2_VAL:
                         begin
                             // reg overlay or video mem
-                            port_selector <= 0;
+                            port_selector <= is_port_2;
                             read_ram(
                                 .overlay(flag_regs_overlay),
-                                .ram_lo(port_lo_1),
-                                .ram_hi(port_hi_1),
-                                .ram_idx(port_idx_1));
+                                .ram_lo(is_port_2 ? port_lo_2 : port_lo_1),
+                                .ram_hi(is_port_2 ? port_hi_2 : port_hi_1),
+                                .ram_idx(is_port_2 ? port_idx_2 : port_idx_1));
                         end
                         `VIDEO_MEM_2_HI:
                             dbo[7:0] <= port_hi_2;
                         `VIDEO_MEM_2_LO:
                             dbo[7:0] <= port_lo_2;
-                        `VIDEO_MEM_2_VAL:
-                        begin
-                            // reg overlay or video mem
-                            port_selector <= 1;
-                            read_ram(
-                                .overlay(flag_regs_overlay),
-                                .ram_lo(port_lo_2),
-                                .ram_hi(port_hi_2),
-                                .ram_idx(port_idx_2));
-                        end
                         /* 0x3F */ `VIDEO_MEM_FLAGS:
                             dbo[7:0] <= { 1'b0,
                                           flag_persist,
@@ -1543,14 +1534,14 @@ begin
                                 port_hi_1 <= dbi[7:0];
                             `VIDEO_MEM_1_LO:
                                 port_lo_1 <= dbi[7:0];
-                            `VIDEO_MEM_1_VAL:
+                            `VIDEO_MEM_1_VAL, `VIDEO_MEM_2_VAL:
                             begin
                                 // NOTE: Prior to 1.16, this included !overlay
                                 // flag too but prevented us from dma copying
                                 // into overlay regs from vram.  So was removed
                                 // should matter much but is a subtle diff.
                                 if (flag_port_1_func == 2'b11 &&
-                                    flag_port_2_func == 2'b11)
+                                    flag_port_2_func == 2'b11 && !is_port_2)
                                 begin
 `ifdef WITH_RAM
                                     // block copy or fill operation
@@ -1623,12 +1614,12 @@ begin
                                 end else begin
                                     // reg overlay or video mem
                                     // persistence lock must be open to allow
-                                    port_selector <= 0;
+                                    port_selector <= is_port_2;
                                     write_ram(
                                         .overlay(flag_regs_overlay),
-                                        .ram_lo(port_lo_1),
-                                        .ram_hi(port_hi_1),
-                                        .ram_idx(port_idx_1),
+                                        .ram_lo(is_port_2 ? port_lo_2 : port_lo_1),
+                                        .ram_hi(is_port_2 ? port_hi_2 : port_hi_1),
+                                        .ram_idx(is_port_2 ? port_idx_2 : port_idx_1),
                                         .data(dbi),
                                         .from_cpu(1'b1),
                                         .do_persist(flag_persist));
@@ -1638,20 +1629,6 @@ begin
                                 port_hi_2 <= dbi[7:0];
                             `VIDEO_MEM_2_LO:
                                 port_lo_2 <= dbi[7:0];
-                            `VIDEO_MEM_2_VAL:
-                            begin
-                                // reg overlay or video mem
-                                // persistence lock must be open to allow
-                                port_selector <= 1;
-                                write_ram(
-                                    .overlay(flag_regs_overlay),
-                                    .ram_lo(port_lo_2),
-                                    .ram_hi(port_hi_2),
-                                    .ram_idx(port_idx_2),
-                                    .data(dbi),
-                                    .from_cpu(1'b1),
-                                    .do_persist(flag_persist));
-                            end
                             default:;
                         endcase
                     end
