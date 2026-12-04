@@ -417,12 +417,10 @@ reg [5:0] color_regs_wr_value;
 reg [23:0] color_regs_data_in_a;
 wire [23:0] color_regs_data_out_a;
 wire [23:0] color_regs_data_out_b;
-reg [17:0] prev_col;
 `else
 // When no configurable luma, we still populate this for
 // the scaler.
 reg [23:0] color_regs_data_out_b;
-reg [17:0] prev_col;
 `endif
 `else
 `ifdef CONFIGURABLE_RGB
@@ -520,37 +518,66 @@ VIDEO_RAM video_ram(clk_dot4x,
 reg active_buf;
 reg [10:0] scale_ctr_waddr;
 reg [10:0] scale_ctr_raddr;
-wire [35:0] linebuf_color1;
-wire [35:0] linebuf_color2;
+wire [17:0] lb1_even;
+wire [17:0] lb1_odd;
+wire [17:0] lb2_even;
+wire [17:0] lb2_odd;
 
-// These buffers store each pixel color RGB value
-// (and the previous one).  We use a double buffer so we
-// always read from one while writing to the other.
-// The buffer is filled with one complete line from
-// the dot4x clock while the clk_dvi scans twice
-// for each line. The buffer is being filled from the
-// RGB value lookup from pixel_color3 coming from the
-// sync module.
+// These buffers store each pixel color RGB value. We use a
+// double buffer so we always read from one while writing to
+// the other. The buffer is filled with one complete line from
+// the dot4x clock while the clk_dvi scans twice for each line.
+// The buffer is being filled from the RGB value lookup from
+// pixel_color3 coming from the sync module.
+//
+// The scaler needs the pixel at the read address and the one
+// before it.  Each buffer is split into an even address half
+// and an odd address half so that both come out of a single
+// read: for read address a, one half holds pixel a and the
+// other holds pixel a-1.  A 1024 deep half packs 5 bits per
+// block ram where the previous 2048 deep {cur,prev} layout
+// packed only 2.
+wire [10:0] scale_ctr_raddr_m1 = scale_ctr_raddr - 11'd1;
 
-rgb_RAM lbr1(
+rgb_RAM #(.addr_width(10), .data_width(18)) lbr1e(
     clk_dot4x,
-    {color_regs_data_out_b[23:6], prev_col},
-    scale_ctr_waddr,
-    scale_ctr_raddr,
-    active_buf,
+    color_regs_data_out_b[23:6],
+    scale_ctr_waddr[10:1],
+    scale_ctr_raddr[10:1],
+    active_buf & ~scale_ctr_waddr[0],
     clk_dvi,
-    linebuf_color1
-);   
+    lb1_even
+);
 
-rgb_RAM lbr2(
+rgb_RAM #(.addr_width(10), .data_width(18)) lbr1o(
     clk_dot4x,
-    {color_regs_data_out_b[23:6], prev_col},
-    scale_ctr_waddr,
-    scale_ctr_raddr,
-    ~active_buf,
+    color_regs_data_out_b[23:6],
+    scale_ctr_waddr[10:1],
+    scale_ctr_raddr_m1[10:1],
+    active_buf & scale_ctr_waddr[0],
     clk_dvi,
-    linebuf_color2
-);   
+    lb1_odd
+);
+
+rgb_RAM #(.addr_width(10), .data_width(18)) lbr2e(
+    clk_dot4x,
+    color_regs_data_out_b[23:6],
+    scale_ctr_waddr[10:1],
+    scale_ctr_raddr[10:1],
+    ~active_buf & ~scale_ctr_waddr[0],
+    clk_dvi,
+    lb2_even
+);
+
+rgb_RAM #(.addr_width(10), .data_width(18)) lbr2o(
+    clk_dot4x,
+    color_regs_data_out_b[23:6],
+    scale_ctr_waddr[10:1],
+    scale_ctr_raddr_m1[10:1],
+    ~active_buf & scale_ctr_waddr[0],
+    clk_dvi,
+    lb2_odd
+);
 
 `ifdef CONFIGURABLE_RGB
 COLOR_REGS color_regs(clk_dot4x,
@@ -2181,28 +2208,6 @@ wire [9:0] ired1;
 wire [9:0] ired2;
 wire [9:0] ired;
 
-// Mux the final color based on active_buf. We read from
-// the buf we are not currently filling.
-wire [35:0] linebuf_color;
-assign linebuf_color = active_buf ? linebuf_color2 : linebuf_color1;
-
-// Calculate the weighted sum for the two pixels this
-// output pixel spans across.  We are hard coded to do
-// 10 to 9 downscale so a pixel never spans more than
-// 2 pixels.
-assign iblue1 = (linebuf_color[5:0] * weight1);
-assign iblue2 = (linebuf_color[23:18] * weight2);
-assign iblue = (iblue1 + iblue2) / 10;
-
-assign igreen1 = (linebuf_color[11:6] * weight1);
-assign igreen2 = (linebuf_color[29:24] * weight2);
-assign igreen = (igreen1 + igreen2) / 10;
-
-assign ired1 = (linebuf_color[17:12] * weight1);
-assign ired2 = (linebuf_color[35:30] * weight2);
-assign ired = (ired1 + ired2) / 10;
-
-
 // Read this as:
 // IsPal ? PalVal otherwise is NTSCR56A? NTSCR56AVal otherwise NTSCR8Val
 //
@@ -2236,6 +2241,47 @@ start_scale_raddr = chip[0] ? 11'd48 : (chip[1] ? 11'd90 : 11'd78);
 end
 `endif
 
+// Mux the final color based on active_buf. We read from
+// the buf we are not currently filling.
+wire [17:0] lb_even = active_buf ? lb2_even : lb1_even;
+wire [17:0] lb_odd  = active_buf ? lb2_odd  : lb1_odd;
+
+// Which half holds the previous pixel depends on whether the
+// address that was read is odd or even.  Rather than swap the
+// two 18 bit colors, swap the two 4 bit weights.  weight1 always
+// belongs to the previous pixel and weight2 to the current one.
+reg lb_rodd;
+always @(posedge clk_dvi) lb_rodd <= scale_ctr_raddr[0];
+
+// The entry one past the last written address was never written
+// by the old {cur,prev} layout, so its previous pixel read back
+// as zero.  Here it would read the real last pixel instead, so
+// force its weight to zero to keep the output identical. Only
+// PAL reads that far (address 1008).
+reg lb_kill;
+always @(posedge clk_dvi) lb_kill <= (scale_ctr_raddr == max_scale_waddr + 11'd1);
+
+wire [3:0] w_prev = lb_kill ? 4'd0 : weight1;
+wire [3:0] w_even = lb_rodd ? w_prev : weight2;
+wire [3:0] w_odd  = lb_rodd ? weight2 : w_prev;
+
+// Calculate the weighted sum for the two pixels this
+// output pixel spans across.  We are hard coded to do
+// 10 to 9 downscale so a pixel never spans more than
+// 2 pixels.
+assign iblue1 = (lb_even[5:0] * w_even);
+assign iblue2 = (lb_odd[5:0] * w_odd);
+assign iblue = (iblue1 + iblue2) / 10;
+
+assign igreen1 = (lb_even[11:6] * w_even);
+assign igreen2 = (lb_odd[11:6] * w_odd);
+assign igreen = (igreen1 + igreen2) / 10;
+
+assign ired1 = (lb_even[17:12] * w_even);
+assign ired2 = (lb_odd[17:12] * w_odd);
+assign ired = (ired1 + ired2) / 10;
+
+
 // This handles our write counter when we
 // translate index values to rgb values
 // and stuff them into our linebuf ram.
@@ -2250,7 +2296,6 @@ always @(posedge clk_dot4x)
    end else begin
       ff <= ~ff;
       if (ff) begin
-         prev_col <= color_regs_data_out_b[23:6];
          if (scale_ctr_waddr == max_scale_waddr) begin
             scale_ctr_waddr <= 11'd0;
             active_buf <= ~active_buf;
