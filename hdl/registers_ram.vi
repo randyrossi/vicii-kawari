@@ -189,14 +189,14 @@ task read_ram(
                     `EXT_REG_CAP_LO:
                     begin
                         dbo <= {
-                           `HAS_RGB_CAP,
-                           `HAS_DVI_CAP,
-                           `HAS_COMP_CAP,
-                           `HAS_CONFIG_RGB_CAP,
-                           `HAS_CONFIG_LUMA_CAP,
-                           1'b0, // unused
+                           `HAS_HIRES_CAP,
                            `HAS_PERSIST_CAP,
-                           `HAS_HIRES_CAP
+                           1'b0, // unused
+                           `HAS_CONFIG_LUMA_CAP,
+                           `HAS_CONFIG_RGB_CAP,
+                           `HAS_COMP_CAP,
+                           `HAS_DVI_CAP,
+                           `HAS_RGB_CAP
                         };
                     end
                     `EXT_REG_CAP_HI:
