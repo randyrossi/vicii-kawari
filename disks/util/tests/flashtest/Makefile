@@ -5,8 +5,7 @@ OBJS=main.o menu.o support.o ../../common/util.o ../../common/data.o \
      ../../common/init.o ../../common/flash.o
 
 flashtest.prg: ${OBJS}
-	ld65 -o flashtest.prg ${OBJS} /usr/share/cc65/lib/c64.lib \
-		-C /usr/share/cc65/cfg/c64.cfg
+	ld65 -o flashtest.prg ${OBJS} --lib c64.lib -C c64.cfg
 
 main.o: main.c ../../include/util.h
 	cl65 --include-dir ../../include -c main.c -o main.o
