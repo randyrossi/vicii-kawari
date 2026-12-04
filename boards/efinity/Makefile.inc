@@ -11,7 +11,7 @@ vicii.hex:  config
 	efx_pgm --source "work_pnr/vicii.lbf" --dest "build/kawari_multiboot_${VARIANT}_${VERSION_MAJOR}.${VERSION_MINOR}.hex" --device "${FPGA}" --family "Trion" --periph "outflow/vicii.lpf" --interface_designer_settings "outflow/vicii_or.ini" --enable_external_master_clock "off" --oscillator_clock_divider "${CDIV}" --active_capture_clk_edge "posedge" --spi_low_power_mode "on" --io_weak_pullup "on" --enable_roms "smart" --mode "active" --width "4" --release_tri_then_reset "on"
 
 sweep:  config
-	efx_run_pnr_sweep.py vicii.xml sweep_seeds
+	efx_run_pnr_sweep.py vicii.xml sweep_seeds --num_seeds 20
 	@latest=$$(ls -td run_sweep_*/ 2>/dev/null | head -1); \
 	echo ${VARIANT} > $$latest/variant.txt
 
