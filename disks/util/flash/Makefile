@@ -62,7 +62,7 @@ FILENUMS=000 001 002 003 004 005 006 007 008 009 010 011 012 013 014 015 016 017
          160 161 162 163 164 165 166 167 168 169 170 171 172 173 174 175 176 177 178 179
 
 COMMON_OBJS=main.o ../common/util.o ../common/flash.o crt0.o loader_loader.o \
-            copy.o compare.o checksum_asm.o
+            copy.o compare.o checksum_asm.o progress.o
 
 UNIVERSAL_OBJS=$(COMMON_OBJS) menu.o
 
@@ -153,6 +153,9 @@ teensy.o: teensy.s
 
 mailbox.o: mailbox.s
 	ca65 mailbox.s -o mailbox.o
+
+progress.o: progress.s
+	ca65 progress.s -o progress.o
 
 checksum_asm.o: checksum_asm.s
 	ca65 checksum_asm.s -o checksum_asm.o

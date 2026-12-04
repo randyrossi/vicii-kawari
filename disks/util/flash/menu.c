@@ -80,6 +80,12 @@ unsigned char smp_tmp[40];
 #define SMPRINTF_3(format, arg1, arg2, arg3)\
         snprintf (smp_tmp, 39, format, arg1, arg2, arg3);\
 	mprintf(smp_tmp);
+#define SHOW_PAGE_1(format, arg)\
+        snprintf (smp_tmp, 39, format, arg);\
+	show_page(smp_tmp);
+#define SHOW_PAGE_2(format, arg1, arg2)\
+        snprintf (smp_tmp, 39, format, arg1, arg2);\
+	show_page(smp_tmp);
 
 #define SCRATCH_SIZE 32
 unsigned char filename[20];
@@ -141,6 +147,8 @@ void mailbox_load(void);
 #endif
 void copy_6000_0000(unsigned char num_256b_pages);
 void compare(void);
+void __fastcall__ progress(char *text);
+extern unsigned char *progress_line;
 void check_6000(unsigned char num_iter);
 
 extern unsigned char chk1;
@@ -169,6 +177,14 @@ void mprintf(unsigned char* text) {
        unsigned char c = text[n];
        bsout(c);
    }
+}
+
+void show_page(char *text) {
+   if (unattended) progress(text); else mprintf(text);
+}
+
+void show_step(char *text) {
+   if (!unattended) mprintf(text);
 }
 
 void mailbox_init(void) {
@@ -254,6 +270,7 @@ void report_board(char *flash) {
 }
 
 void report_stage(char *stage) {
+    progress_line = 0;
     record_begin("STAGE");
     record_value(stage);
     record_end();
@@ -557,7 +574,7 @@ int test_disk(long num_to_read, unsigned long page_size, long image_size) {
     while (num_to_read > 0) {
        set_chunk_name(abs_filenum);
 
-       SMPRINTF_2("%ld:LOAD %s,", num_to_read, filename);
+       SHOW_PAGE_2("%ld:LOAD %s,", num_to_read, filename);
 
        ret = load(page_size);
        if (ret != 0) {
@@ -567,20 +584,19 @@ int test_disk(long num_to_read, unsigned long page_size, long image_size) {
             return -1;
        }
 
-       mprintf("OK!\n");
+       show_step("OK!\n");
        num_to_read -= page_size;
        abs_filenum++;
     }
 
     if (unattended) {
        set_chunk_name((image_size + page_size - 1) / page_size - 1);
-       SMPRINTF_1("LAST:LOAD %s,", filename);
+       SHOW_PAGE_1("LAST:LOAD %s,", filename);
        ret = load(page_size);
        if (ret != 0) {
           print_load_failure(ret);
           fail_load("TEST", ret);
        }
-       mprintf("OK!\n");
     }
     return 0;
 }
@@ -621,14 +637,14 @@ void begin_flash(long num_to_write, unsigned long start_addr, unsigned long page
 
        while (1)
        {
-            SMPRINTF_2("%ld:READ %s,", num_to_write, filename);
+            SHOW_PAGE_2("%ld:READ %s,", num_to_write, filename);
             ret = load(page_size);
             if (ret == 0) break;
             if (load_failed("WRITE", ret))
                return;
        }
 
-       mprintf ("COPY,");
+       show_step ("COPY,");
 
        // Pad remaining bytes
        if (num_to_write < page_size) {
@@ -647,17 +663,17 @@ void begin_flash(long num_to_write, unsigned long start_addr, unsigned long page
        POKE(VIDEO_MEM_1_LO,(start_addr & 0xff));
        POKE(VIDEO_MEM_2_HI, 0);
        POKE(VIDEO_MEM_2_LO, 0);
-       mprintf ("FLASH,");
+       show_step ("FLASH,");
        POKE(SPI_REG, FLASH_BULK_OP | FLASH_BULK_WRITE);
 
        // Wait for flash to be done and verified
-       mprintf ("VERIFY,");
+       show_step ("VERIFY,");
        if (wait_verify()) {
           mprintf("\nVERIFY ERROR\nRESTART FLASH TO TRY AGAIN.");
           fail("WRITE", file_base(), "VERIFY");
           break;
        } else {
-          mprintf ("OK\n");
+          show_step ("OK\n");
           start_addr += page_size;
           num_to_write -= page_size;
 
@@ -697,7 +713,7 @@ void begin_verify(long num_to_read, unsigned long start_addr, unsigned long page
 
        while (1)
        {
-            SMPRINTF_2("%ld:READ %s,", num_to_read, filename);
+            SHOW_PAGE_2("%ld:READ %s,", num_to_read, filename);
             ret = load(page_size);
             if (ret == 0) break;
             if (load_failed("VERIFY", ret))
@@ -711,14 +727,14 @@ void begin_verify(long num_to_read, unsigned long start_addr, unsigned long page
        POKE(VIDEO_MEM_1_LO,(start_addr & 0xff));
        POKE(VIDEO_MEM_2_HI, 0);
        POKE(VIDEO_MEM_2_LO, 0);
-       mprintf ("READ FLASH,");
+       show_step ("READ FLASH,");
        POKE(SPI_REG, FLASH_BULK_OP | FLASH_BULK_READ);
 
        // Just wait for busy to be done, don't check verify bit.
        wait_verify();
 
        // Wait for flash to be done and verified
-       mprintf ("VERIFY,");
+       show_step ("VERIFY,");
 
        // Set the number of bytes to compare
        // vmem 0x0000 with mem 0x6000
@@ -733,7 +749,7 @@ void begin_verify(long num_to_read, unsigned long start_addr, unsigned long page
        compare();
 
        if (PEEK(0xfd) == 0) {
-          mprintf ("OK\n");
+          show_step ("OK\n");
           start_addr += page_size;
           num_to_read -= page_size;
           abs_filenum++;
