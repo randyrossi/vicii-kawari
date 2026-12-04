@@ -32,7 +32,7 @@
 #PAGE_SIZE=4096
 
 # Do not edit below this line
-all: checkfile subdirs ask d64 d81 teensy tools
+all: checkfile subdirs ask d64 d81 teensy mailbox_flash.prg tools
 
 ask:
 	@echo -------------------------------------------
@@ -67,6 +67,8 @@ COMMON_OBJS=main.o ../common/util.o ../common/flash.o crt0.o loader_loader.o \
 UNIVERSAL_OBJS=$(COMMON_OBJS) menu.o
 
 TEENSY_OBJS=$(COMMON_OBJS) teensy_menu.o teensy.o
+
+MAILBOX_OBJS=$(COMMON_OBJS) mailbox_menu.o mailbox.o
 
 EXPERT_OBJS=main.o expert.o ../common/util.o ../common/flash.o copy.o
 
@@ -103,6 +105,13 @@ flash.prg: ${UNIVERSAL_OBJS}
 teensy_flash.prg: ${TEENSY_OBJS}
 	ld65 -o teensy_flash.prg ${TEENSY_OBJS} --lib c64.lib -C c64.cfg
 
+# Same limit as checksize.
+mailbox_flash.prg: ${MAILBOX_OBJS}
+	ld65 -o mailbox_flash.prg ${MAILBOX_OBJS} --lib c64.lib -C c64.cfg
+	if [ $$(wc -c < mailbox_flash.prg) -gt 20478 ]; then \
+	    echo "ERROR: mailbox_flash.prg too large" ; exit 1 ; \
+	fi
+
 expert.prg: ${EXPERT_OBJS}
 	cl65 -o expert.prg ${EXPERT_OBJS}
 
@@ -117,6 +126,11 @@ menu.o: menu.c ../include/util.h ../include/kawari.h
 
 # Workaround for bug in cl65 that does not use -o properly to name
 # the output.  Have to copy menu.c to teensy_menu.c
+mailbox_menu.o: menu.c ../include/util.h ../include/kawari.h
+	cp menu.c mailbox_menu.c
+	cl65 --include-dir ../include -DMAILBOX -c mailbox_menu.c -o mailbox_menu.o
+	rm -f mailbox_menu.c
+
 teensy_menu.o: menu.c ../include/util.h ../include/kawari.h
 	cp menu.c teensy_menu.c
 	cl65 --include-dir ../include -DTEENSY -c teensy_menu.c -o teensy_menu.o
@@ -136,6 +150,9 @@ compare.o: compare.s
 
 teensy.o: teensy.s
 	ca65 teensy.s -o teensy.o
+
+mailbox.o: mailbox.s
+	ca65 mailbox.s -o mailbox.o
 
 checksum_asm.o: checksum_asm.s
 	ca65 checksum_asm.s -o checksum_asm.o
