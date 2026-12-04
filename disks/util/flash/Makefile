@@ -98,12 +98,10 @@ checksum: checksum.c
 	gcc checksum.c -o checksum
 
 flash.prg: ${UNIVERSAL_OBJS}
-	ld65 -o flash.prg ${UNIVERSAL_OBJS} /usr/share/cc65/lib/c64.lib \
-		-C /usr/share/cc65/cfg/c64.cfg
+	ld65 -o flash.prg ${UNIVERSAL_OBJS} --lib c64.lib -C c64.cfg
 
 teensy_flash.prg: ${TEENSY_OBJS}
-	ld65 -o teensy_flash.prg ${TEENSY_OBJS} /usr/share/cc65/lib/c64.lib \
-		-C /usr/share/cc65/cfg/c64.cfg
+	ld65 -o teensy_flash.prg ${TEENSY_OBJS} --lib c64.lib -C c64.cfg
 
 expert.prg: ${EXPERT_OBJS}
 	cl65 -o expert.prg ${EXPERT_OBJS}
