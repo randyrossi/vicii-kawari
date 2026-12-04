@@ -341,7 +341,7 @@ void upgrade_eeprom(void) {
 // Should be called before begin_flash to make sure
 // loading from disk is trustworthy.
 int test_disk(long num_to_read, unsigned long page_size) {
-    unsigned char abs_filenum;
+    unsigned char abs_filenum = 0;
     unsigned char ret;
 
     mprintf("\nTesting drive reliability with first\n");
