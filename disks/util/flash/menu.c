@@ -291,7 +291,6 @@ void pass(void) {
     finish(RESULT_PASS);
 }
 
-// Never returns when unattended.
 void fail(char *stage, char *file, char *reason) {
     record_begin("RESULT FAIL");
     record_field("STAGE", stage);
@@ -473,7 +472,6 @@ unsigned char load(unsigned long page_size) {
    return 0;
 }
 
-// ret is what load() returned.
 void print_load_failure(unsigned char ret) {
    if (ret == 1)
       mprintf("\nFile not found.\n");
@@ -481,12 +479,11 @@ void print_load_failure(unsigned char ret) {
       mprintf("\nChecksum failure. Bad drive?\n");
 }
 
-// Never returns when unattended.
 void fail_load(char *stage, unsigned char ret) {
    fail(stage, file_base(), ret == 1 ? missing_reason() : "CHECKSUM");
 }
 
-// Returns 1 if the user chose to quit. Never returns when unattended.
+// Returns 1 if the user chose to quit.
 unsigned char load_failed(char *stage, unsigned char ret) {
    print_load_failure(ret);
    if (unattended || wants_to_quit()) {

@@ -1,7 +1,6 @@
 ; Loads a file through the mailbox at $7800: posts the file's
 ; name and waits for a host to write the file's bytes at its load
-; address. Any host that can read and write C64 memory can serve
-; it. menu.c and hosts use the same layout.
+; address. menu.c and hosts use the same layout.
 ;
 ; A = name length, X/Y = name pointer (lo/hi)
 ; Returns X = 0 when the file is in place, else the host's status.
