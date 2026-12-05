@@ -24,6 +24,7 @@
 // Memory layout is
 // 0x0801 : main code then heap
 // 0x6000-0x7003 : 4k flash load space + checksum
+// 0x7800-0x7fff : mailbox
 // 0xa004 : fast loader (1334 bytes) 
 // 0xc000 : teensy wedge (2816 bytes)
 // 0xcfff : stack end (1k)
@@ -79,6 +80,12 @@ unsigned char smp_tmp[40];
 #define SMPRINTF_3(format, arg1, arg2, arg3)\
         snprintf (smp_tmp, 39, format, arg1, arg2, arg3);\
 	mprintf(smp_tmp);
+#define SHOW_PAGE_1(format, arg)\
+        snprintf (smp_tmp, 39, format, arg);\
+	show_page(smp_tmp);
+#define SHOW_PAGE_2(format, arg1, arg2)\
+        snprintf (smp_tmp, 39, format, arg1, arg2);\
+	show_page(smp_tmp);
 
 #define SCRATCH_SIZE 32
 unsigned char filename[20];
@@ -89,12 +96,59 @@ unsigned char use_fast_loader;
 unsigned char teensy_drive[5];
 #endif
 
+// Set for the mailbox build. No prompts: every error stops
+// with a RESULT FAIL record.
+unsigned char unattended;
+
+// mailbox.s and hosts use the same layout.
+#define MB_ADDR           0x7800
+#define MB_VERSION        (MB_ADDR + 4)
+#define MB_STATE          (MB_ADDR + 5)
+#define MB_RESULT         (MB_ADDR + 7)
+#define MB_COUNT          (MB_ADDR + 8)
+#define MB_SESSION        (MB_ADDR + 9)
+#define MB_OP             (MB_ADDR + 32)
+#define MB_STATUS         (MB_ADDR + 33)
+#define MB_EXPECT_VERSION (MB_ADDR + 36)
+#define MB_EXPECT_VARIANT (MB_ADDR + 68)
+#define MB_RECORDS        (MB_ADDR + 128)
+#define MB_SIZE           2048
+#define MB_PROTOCOL       1
+#define RECORD_SIZE       120
+
+#define MB_STATE_WAIT_START 1
+#define MB_STATE_BUSY       3
+#define MB_STATE_DONE       4
+#define RESULT_PASS 1
+#define RESULT_FAIL 2
+#define REPLY_ABORT 2
+
+// Records, the magic and the ops are ASCII bytes, which are
+// unshifted PETSCII. cc65 maps a literal's capitals to $C1-$DA.
+static const unsigned char mailbox_magic[4] = { 0x4b, 0x46, 0x4d, 0x42 };
+#define OP_FLASH  0x46
+#define OP_VERIFY 0x56
+
+static unsigned char record[RECORD_SIZE];
+static unsigned char record_len;
+static unsigned char number[12];
+
+static unsigned char fw_major;
+static unsigned char fw_minor;
+static unsigned char board_variant[16];
+static unsigned char cfg_version;
+
 void kernal_load(void);
 #ifdef TEENSY
 void teensy_load(void);
 #endif
+#ifdef MAILBOX
+void mailbox_load(void);
+#endif
 void copy_6000_0000(unsigned char num_256b_pages);
 void compare(void);
+void __fastcall__ progress(char *text);
+extern unsigned char *progress_line;
 void check_6000(unsigned char num_iter);
 
 extern unsigned char chk1;
@@ -123,6 +177,139 @@ void mprintf(unsigned char* text) {
        unsigned char c = text[n];
        bsout(c);
    }
+}
+
+void show_page(char *text) {
+   if (unattended) progress(text); else mprintf(text);
+}
+
+void show_step(char *text) {
+   if (!unattended) mprintf(text);
+}
+
+void mailbox_init(void) {
+    unsigned char session = 1;
+
+    if (memcmp((void*)MB_ADDR, mailbox_magic, 4) == 0)
+       session = PEEK(MB_SESSION) + 1;
+    // A host must never see the magic over a half-cleared block.
+    POKE(MB_ADDR, 0);
+    memset((void*)MB_ADDR, 0, MB_SIZE);
+    POKE(MB_VERSION, MB_PROTOCOL);
+    POKE(MB_SESSION, session);
+    POKE(MB_STATE, MB_STATE_BUSY);
+    memcpy((void*)MB_ADDR, mailbox_magic, 4);
+}
+
+// Record lines hold only 0-9 A-Z = . + - and spaces between
+// fields, so their PETSCII and ASCII bytes are the same.
+unsigned char record_byte(unsigned char c, unsigned char keep_space) {
+    if (c >= 0xc1 && c <= 0xda) return c - 0x80;
+    if (c >= 0x61 && c <= 0x7a) return c - 0x20;
+    if ((c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5a) ||
+        c == 0x3d || c == 0x2e || c == 0x2b || c == 0x2d) return c;
+    if (c == 0x20 && keep_space) return c;
+    return 0x2d;
+}
+
+void record_add(char *s, unsigned char keep_space) {
+    while (*s && record_len < RECORD_SIZE - 1) {
+       record[record_len++] = record_byte(*s++, keep_space);
+    }
+}
+
+void record_begin(char *kind) {
+    record_len = 0;
+    record_add("KFLASH 1 ", 1);
+    record_add(kind, 1);
+}
+
+void record_value(char *value) {
+    record_add(" ", 1);
+    record_add(value, 0);
+}
+
+void record_field(char *key, char *value) {
+    record_add(" ", 1);
+    record_add(key, 1);
+    record_add("=", 1);
+    record_add(value, 0);
+}
+
+void record_number(char *key, unsigned long value) {
+    sprintf(number, "%lu", value);
+    record_field(key, number);
+}
+
+void record_end(void) {
+    unsigned char n;
+    unsigned char c;
+
+    record[record_len] = 0;
+    memcpy((void*)(MB_RECORDS + (PEEK(MB_COUNT) & 15) * RECORD_SIZE),
+           record, record_len + 1);
+    POKE(MB_COUNT, PEEK(MB_COUNT) + 1);
+
+    for (n = 0; n < record_len; n++) {
+       c = record[n];
+       bsout(c >= 0x41 && c <= 0x5a ? c + 0x80 : c);
+    }
+    bsout('\n');
+}
+
+void report_board(char *flash) {
+    record_begin("BOARD");
+    record_field("VARIANT", board_variant);
+    sprintf(number, "%d.%d", fw_major, fw_minor);
+    record_field("FW", number);
+    record_field("FLASH", flash);
+    sprintf(number, "%02X", cfg_version);
+    record_field("CFG", number);
+    record_field("LOCK", FLASH_LOCKED ? "1" : "0");
+    record_end();
+}
+
+void report_stage(char *stage) {
+    progress_line = 0;
+    record_begin("STAGE");
+    record_value(stage);
+    record_end();
+}
+
+// Never returns when unattended.
+void finish(unsigned char result) {
+    POKE(MB_RESULT, result);
+    if (unattended) {
+       POKE(MB_STATE, MB_STATE_DONE);
+       for (;;) ;
+    }
+}
+
+void pass(void) {
+    record_begin("RESULT PASS");
+    record_end();
+    finish(RESULT_PASS);
+}
+
+void fail(char *stage, char *file, char *reason) {
+    record_begin("RESULT FAIL");
+    record_field("STAGE", stage);
+    if (file) record_field("FILE", file);
+    record_field("REASON", reason);
+    record_end();
+    finish(RESULT_FAIL);
+}
+
+char *file_base(void) {
+    char *slash = strrchr((char*)filename, '/');
+    return slash ? slash + 1 : (char*)filename;
+}
+
+char *missing_reason(void) {
+#ifdef MAILBOX
+    if (PEEK(MB_STATUS) == REPLY_ABORT) return "ABORT";
+#endif
+    return "NOTFOUND";
 }
 
 unsigned char wants_to_quit(void) {
@@ -195,8 +382,10 @@ void read_string(unsigned long* addr) {
 
 // Load the fast loader into $a004
 unsigned char slow_load(void) {
-#ifdef TEENSY
+#if defined(TEENSY)
     r.pc = (unsigned) &teensy_load;
+#elif defined(MAILBOX)
+    r.pc = (unsigned) &mailbox_load;
 #else
     r.pc = (unsigned) &kernal_load;
 #endif
@@ -236,7 +425,7 @@ int checksum_matches(unsigned long page_size)
    char sc[4];
 
    check_6000(16); // page_size/16
-       
+
    c[3] = chk1;
    c[2] = chk2;
    c[1] = chk3;
@@ -283,6 +472,35 @@ unsigned char load(unsigned long page_size) {
    return 0;
 }
 
+void print_load_failure(unsigned char ret) {
+   if (ret == 1)
+      mprintf("\nFile not found.\n");
+   else
+      mprintf("\nChecksum failure. Bad drive?\n");
+}
+
+void fail_load(char *stage, unsigned char ret) {
+   fail(stage, file_base(), ret == 1 ? missing_reason() : "CHECKSUM");
+}
+
+// Returns 1 if the user chose to quit.
+unsigned char load_failed(char *stage, unsigned char ret) {
+   print_load_failure(ret);
+   if (unattended || wants_to_quit()) {
+      fail_load(stage, ret);
+      return 1;
+   }
+   return 0;
+}
+
+void set_chunk_name(unsigned char abs_filenum) {
+#ifdef TEENSY
+   sprintf (filename,"%skawari/i%03d", teensy_drive, abs_filenum);
+#else
+   sprintf (filename,"i%03d", abs_filenum);
+#endif
+}
+
 void fast_start(void) {
     if (use_fast_loader) {
        mprintf ("LOAD LOADER...");
@@ -300,7 +518,7 @@ void fast_start(void) {
 }
 
 // Zero indexed disk number
-#ifndef TEENSY
+#if !defined(TEENSY) && !defined(MAILBOX)
 void please_insert(int disk_num) {
    SMPRINTF_1("\nInsert disk #%d in drive 8.\n", disk_num + 1);
    press_any_key(TO_CONTINUE);
@@ -339,37 +557,43 @@ void upgrade_eeprom(void) {
 }
 
 // Should be called before begin_flash to make sure
-// loading from disk is trustworthy.
-int test_disk(long num_to_read, unsigned long page_size) {
+// loading from disk is trustworthy. Unattended, it also loads
+// the image's last chunk, so a set split across disks is
+// refused before anything is erased.
+int test_disk(long num_to_read, unsigned long page_size, long image_size) {
     unsigned char abs_filenum = 0;
     unsigned char ret;
 
+    report_stage("TEST");
     mprintf("\nTesting drive reliability with first\n");
     mprintf("few pages. Please be patient.\n");
 
     while (num_to_read > 0) {
-#ifdef TEENSY
-       sprintf (filename,"%skawari/i%03d", teensy_drive, abs_filenum);
-#else
-       sprintf (filename,"i%03d", abs_filenum);
-#endif
+       set_chunk_name(abs_filenum);
 
-       SMPRINTF_2("%ld:LOAD %s,", num_to_read, filename);
+       SHOW_PAGE_2("%ld:LOAD %s,", num_to_read, filename);
 
        ret = load(page_size);
-       if (ret == 1) {
-            mprintf("\nFile not found.\n");
-            press_any_key(TO_EXIT);
-            return -1;
-       } else if (ret == 2) {
-            mprintf("\nChecksum failure. Bad drive?\n");
+       if (ret != 0) {
+            print_load_failure(ret);
+            fail_load("TEST", ret);
             press_any_key(TO_EXIT);
             return -1;
        }
 
-       mprintf("OK!\n");
+       show_step("OK!\n");
        num_to_read -= page_size;
        abs_filenum++;
+    }
+
+    if (unattended) {
+       set_chunk_name((image_size + page_size - 1) / page_size - 1);
+       SHOW_PAGE_1("LAST:LOAD %s,", filename);
+       ret = load(page_size);
+       if (ret != 0) {
+          print_load_failure(ret);
+          fail_load("TEST", ret);
+       }
     }
     return 0;
 }
@@ -389,6 +613,7 @@ void begin_flash(long num_to_write, unsigned long start_addr, unsigned long page
     // If we had chosen a start address dividible by 64k, we
     // could have used 64k page erase.  Oh well.  At least
     // the address of our multiboot image is divisible by 4k.
+    report_stage("ERASE");
     mprintf ("ERASE FLASH");
     for (src_addr=start_addr;
            src_addr<(start_addr+num_to_write) && src_addr < 2097152L;
@@ -403,32 +628,20 @@ void begin_flash(long num_to_write, unsigned long start_addr, unsigned long page
     abs_filenum = 0;
     disknum = 0;
 
+    report_stage("WRITE");
     while (num_to_write > 0) {
-       // Set next filename
-#ifdef TEENSY
-       sprintf (filename,"%skawari/i%03d", teensy_drive, abs_filenum);
-#else
-       sprintf (filename,"i%03d", abs_filenum);
-#endif
+       set_chunk_name(abs_filenum);
 
        while (1)
        {
-            SMPRINTF_2("%ld:READ %s,", num_to_write, filename);
+            SHOW_PAGE_2("%ld:READ %s,", num_to_write, filename);
             ret = load(page_size);
             if (ret == 0) break;
-            else if (ret == 1) {
-                mprintf("\nFile not found.\n");
-                if (wants_to_quit())
-                   return;
-            }
-            else if (ret == 2) {
-                mprintf("\nChecksum failure. Bad drive?\n");
-                if (wants_to_quit())
-                   return;
-            }
+            if (load_failed("WRITE", ret))
+               return;
        }
 
-       mprintf ("COPY,");
+       show_step ("COPY,");
 
        // Pad remaining bytes
        if (num_to_write < page_size) {
@@ -447,16 +660,17 @@ void begin_flash(long num_to_write, unsigned long start_addr, unsigned long page
        POKE(VIDEO_MEM_1_LO,(start_addr & 0xff));
        POKE(VIDEO_MEM_2_HI, 0);
        POKE(VIDEO_MEM_2_LO, 0);
-       mprintf ("FLASH,");
+       show_step ("FLASH,");
        POKE(SPI_REG, FLASH_BULK_OP | FLASH_BULK_WRITE);
 
        // Wait for flash to be done and verified
-       mprintf ("VERIFY,");
+       show_step ("VERIFY,");
        if (wait_verify()) {
           mprintf("\nVERIFY ERROR\nRESTART FLASH TO TRY AGAIN.");
+          fail("WRITE", file_base(), "VERIFY");
           break;
        } else {
-          mprintf ("OK\n");
+          show_step ("OK\n");
           start_addr += page_size;
           num_to_write -= page_size;
 
@@ -469,6 +683,8 @@ void begin_flash(long num_to_write, unsigned long start_addr, unsigned long page
           }
        }
     }
+    if (unattended) return;
+    if (num_to_write <= 0) pass();
     mprintf ("\nDone\n");
     press_any_key(TO_NOTHING);
 }
@@ -486,31 +702,19 @@ void begin_verify(long num_to_read, unsigned long start_addr, unsigned long page
     abs_filenum = 0;
     disknum = 0;
 
+    report_stage("VERIFY");
     please_insert(disknum);
 
     while (num_to_read > 0) {
-       // Set next filename
-#ifdef TEENSY
-       sprintf (filename,"%skawari/i%03d", teensy_drive, abs_filenum);
-#else
-       sprintf (filename,"i%03d", abs_filenum);
-#endif
+       set_chunk_name(abs_filenum);
 
        while (1)
        {
-            SMPRINTF_2("%ld:READ %s,", num_to_read, filename);
+            SHOW_PAGE_2("%ld:READ %s,", num_to_read, filename);
             ret = load(page_size);
             if (ret == 0) break;
-            else if (ret == 1) {
-                mprintf("\nFile not found.\n");
-                if (wants_to_quit())
-                   return;
-            }
-            else if (ret == 2) {
-                mprintf("\nChecksum failure. Bad drive?\n");
-                if (wants_to_quit())
-                   return;
-            }
+            if (load_failed("VERIFY", ret))
+               return;
        }
 
        // Tell kawari to read from flash to 0x0000
@@ -520,14 +724,14 @@ void begin_verify(long num_to_read, unsigned long start_addr, unsigned long page
        POKE(VIDEO_MEM_1_LO,(start_addr & 0xff));
        POKE(VIDEO_MEM_2_HI, 0);
        POKE(VIDEO_MEM_2_LO, 0);
-       mprintf ("READ FLASH,");
+       show_step ("READ FLASH,");
        POKE(SPI_REG, FLASH_BULK_OP | FLASH_BULK_READ);
 
        // Just wait for busy to be done, don't check verify bit.
        wait_verify();
 
        // Wait for flash to be done and verified
-       mprintf ("VERIFY,");
+       show_step ("VERIFY,");
 
        // Set the number of bytes to compare
        // vmem 0x0000 with mem 0x6000
@@ -542,7 +746,7 @@ void begin_verify(long num_to_read, unsigned long start_addr, unsigned long page
        compare();
 
        if (PEEK(0xfd) == 0) {
-          mprintf ("OK\n");
+          show_step ("OK\n");
           start_addr += page_size;
           num_to_read -= page_size;
           abs_filenum++;
@@ -558,47 +762,62 @@ void begin_verify(long num_to_read, unsigned long start_addr, unsigned long page
           break;
        }
     }
-    if (PEEK(0xfd) == 0)
+    if (PEEK(0xfd) == 0) {
        mprintf ("FINISHED\n");
-    else
+       pass();
+    } else {
        mprintf ("VERIFY FAILED\n");
+       fail("VERIFY", file_base(), "VERIFY");
+    }
 
     press_any_key(TO_NOTHING);
 }
 
 void main_menu(void)
 {
-    unsigned char firmware_version_major;
-    unsigned char firmware_version_minor;
     unsigned long page_size;
     unsigned long num_disks;
     long num_to_write;
     unsigned long start_addr;
     unsigned long tmp_addr;
-    unsigned char variant[16];
     unsigned int current_board_int;
     unsigned int image_board_int;
     unsigned char skip_reliability_test = 0;
+    unsigned char image_name[SCRATCH_SIZE];
+    unsigned char image_version[SCRATCH_SIZE];
+    unsigned char image_variant[SCRATCH_SIZE];
+    char *flash_name;
 
     clrscr();
+    mailbox_init();
 
     mprintf ("VIC-II Kawari Update Util\n\n");
 
     SMPRINTF_2 ("Update Util Version: %d.%d\n",
         FLASH_VERSION_MAJOR, FLASH_VERSION_MINOR);
+    record_begin("UTIL");
+    sprintf(number, "%d.%d", FLASH_VERSION_MAJOR, FLASH_VERSION_MINOR);
+    record_value(number);
+    record_end();
 
     // Turn on regs overlay to get version
     POKE(VIDEO_MEM_FLAGS, VMEM_FLAG_REGS_BIT);
-    firmware_version_major = get_version_major();
-    firmware_version_minor = get_version_minor();
-    get_variant(variant);
+    fw_major = get_version_major();
+    fw_minor = get_version_minor();
+    get_variant(board_variant);
+    cfg_version = get_cfg_version();
     POKE(VIDEO_MEM_FLAGS, 0);
 
     SMPRINTF_2 ("Current Firmware Version: %d.%d\n",
-        firmware_version_major, firmware_version_minor);
-    SMPRINTF_1 ("Current Variant: %s\n", variant);
+        fw_major, fw_minor);
+    SMPRINTF_1 ("Current Variant: %s\n", board_variant);
     mprintf ("\n");
 
+#ifdef MAILBOX
+    unattended = 1;
+#endif
+
+    if (!unattended) {
     //        ----------------------------------------
     mprintf ("This utility will flash an update to\n");
     mprintf ("your VICII-Kawari. Do not turn off the\n");
@@ -615,15 +834,17 @@ void main_menu(void)
     mprintf ("Please turn OFF the GraphIEC feature.\n");
 
     press_any_key(TO_CONTINUE);
+    }
 
     // Activate SPI reg.
     POKE(SPI_REG, 83);
     POKE(SPI_REG, 80);
     POKE(SPI_REG, 73);
- 
+
     use_device(DEVICE_TYPE_FLASH);
 
-    current_board_int = ascii_variant_to_board_int(variant);
+    flash_name = "NONE";
+    current_board_int = ascii_variant_to_board_int(board_variant);
     if (current_board_int != BOARD_SIM) {
       // Identify flash device
       for (;;) {
@@ -638,23 +859,32 @@ void main_menu(void)
            mprintf ("to continue.\n\n");
         }
 
+        flash_name = 0;
         if (data_in[0] == 0xef) {
            mprintf ("WinBond: ");
-           if (data_in[1] == 0x14) {
-              mprintf ("W25Q16\n");
-              break;
-           } else if (data_in[1] == 0x15) {
-              mprintf ("W25Q32\n");
-              break;
-           } else
-              mprintf ("UNKNOWN\n");
-              press_any_key(TO_TRY_AGAIN);
+           if (data_in[1] == 0x14) flash_name = "W25Q16";
+           else if (data_in[1] == 0x15) flash_name = "W25Q32";
+           mprintf (flash_name ? flash_name : "UNKNOWN");
+           mprintf ("\n");
         } else {
            mprintf ("UNKNOWN FLASH\n");
-           press_any_key(TO_TRY_AGAIN);
         }
+
+        if (unattended && (FLASH_LOCKED || !flash_name)) {
+           report_board(flash_name ? flash_name : "UNKNOWN");
+           fail("BOARD", 0, FLASH_LOCKED ? "LOCKED" : "NOFLASH");
+        }
+        if (flash_name) break;
+        press_any_key(TO_TRY_AGAIN);
       }
     }
+    report_board(flash_name);
+
+#ifdef MAILBOX
+    POKE(MB_STATE, MB_STATE_WAIT_START);
+    while (PEEK(MB_OP) == 0) ;
+    POKE(MB_STATE, MB_STATE_BUSY);
+#endif
 
     please_insert(0);
 
@@ -680,6 +910,7 @@ void main_menu(void)
     strcpy (filename,"info");
     while (slow_load()) {
        printf ("Can't read info file.\n");
+       if (unattended) fail("INFO", file_base(), missing_reason());
        press_any_key(TO_TRY_AGAIN);
     }
 #endif
@@ -689,22 +920,34 @@ void main_menu(void)
 
     read_string(&tmp_addr);
     SMPRINTF_1 ("Image name   :%s\n", scratch);
+    strcpy (image_name, scratch);
     read_string(&tmp_addr);
     SMPRINTF_1 ("Image version:%s\n", scratch);
+    strcpy (image_version, scratch);
     num_to_write = read_decimal(&tmp_addr);
     SMPRINTF_1 ("Size         :%ld bytes\n", num_to_write);
     start_addr = read_decimal(&tmp_addr);
     SMPRINTF_1 ("Start Address:%lx \n", start_addr);
     read_string(&tmp_addr);
     SMPRINTF_1 ("Variant      :%s \n", scratch);
+    strcpy (image_variant, scratch);
     image_board_int = ascii_variant_to_board_int(scratch);
     page_size = read_decimal(&tmp_addr);
     SMPRINTF_1 ("Page Size    :%ld \n", page_size);
     num_disks = read_decimal(&tmp_addr);
     SMPRINTF_1 ("Num Disks    :%ld \n", num_disks);
 
+    record_begin("IMAGE");
+    record_field("NAME", image_name);
+    record_field("VER", image_version);
+    record_field("VARIANT", image_variant);
+    record_number("SIZE", num_to_write);
+    record_number("START", start_addr);
+    record_end();
+
     if (page_size != 4096) {
        mprintf ("\nERROR: Invalid page size\n");
+       fail("INFO", 0, "PAGESIZE");
        exit(0);
     }
 
@@ -717,12 +960,22 @@ void main_menu(void)
        mprintf ("to manually override the info file.\n");
        if (current_board_int != BOARD_SIM)
        {
+          fail("INFO", 0, "VARIANT");
           exit(0);
        }
     }
 
+#ifdef MAILBOX
+    if (PEEK(MB_EXPECT_VERSION) &&
+        strcmp((char*)MB_EXPECT_VERSION, image_version) != 0)
+       fail("INFO", 0, "VERSION");
+    if (PEEK(MB_EXPECT_VARIANT) &&
+        strcmp((char*)MB_EXPECT_VARIANT, image_variant) != 0)
+       fail("INFO", 0, "VARIANT");
+#endif
+
     use_fast_loader = 0;
-#ifndef TEENSY
+#if !defined(TEENSY) && !defined(MAILBOX)
     mprintf ("\nUse fast loader (Y/n) ?");
     use_fast_loader = 1;
     for (;;) {
@@ -737,10 +990,21 @@ void main_menu(void)
        mprintf ("N\n\n");
 
     fast_start();
-#else
+#elif defined(TEENSY)
     mprintf ("\nNOTE: TeensyROM 0.6.7 or newer required\n");
     press_any_key(TO_CONTINUE);
 #endif
+
+    if (unattended) {
+       if (PEEK(MB_OP) == OP_FLASH) {
+          test_disk(32768L, page_size, num_to_write);
+          upgrade_eeprom();
+          begin_flash(num_to_write, start_addr, page_size, num_disks);
+       } else if (PEEK(MB_OP) != OP_VERIFY) {
+          fail("INFO", 0, "OP");
+       }
+       begin_verify(num_to_write, start_addr, page_size, num_disks);
+    }
 
     for (;;) {
        mprintf ("\n");
@@ -749,7 +1013,7 @@ void main_menu(void)
        } else {
           mprintf ("T - Skip drive reliability test\n");
        }
-#ifndef TEENSY
+#if !defined(TEENSY) && !defined(MAILBOX)
        if (use_fast_loader) {
           mprintf ("D - Disable fastloader\n");
        } else {
@@ -762,7 +1026,7 @@ void main_menu(void)
        WAITKEY;
        if (r.a == 'f') {
           // Test 8 pages
-          if (!skip_reliability_test && test_disk(32768L, page_size) != 0) {
+          if (!skip_reliability_test && test_disk(32768L, page_size, num_to_write) != 0) {
              mprintf ("Drive reliability check failed!\n");
              if (use_fast_loader) {
                 mprintf ("Try turning off the fast loader.\n");
@@ -776,7 +1040,7 @@ void main_menu(void)
        } else if (r.a == 'v') {
           begin_verify(num_to_write, start_addr, page_size, num_disks);
        }
-#ifndef TEENSY
+#if !defined(TEENSY) && !defined(MAILBOX)
        else if (use_fast_loader && r.a == 'd') {
           use_fast_loader = 0;
        } else if (!use_fast_loader && r.a == 'e') {
