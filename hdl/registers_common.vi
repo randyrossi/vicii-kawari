@@ -1706,7 +1706,6 @@ begin
             // Now we can do the write
             color_regs_pre_wr_a <= 1'b0;
             color_regs_wr_a <= 1'b1;
-            color_regs_aw <= 1'b1;
             case (color_regs_wr_nibble)
                 2'b00:
                     color_regs_data_in_a <= {color_regs_wr_value, color_regs_data_out_a[17:0]};
@@ -1730,7 +1729,6 @@ begin
             // Now we can do the write
             luma_regs_pre_wr_a <= 1'b0;
             luma_regs_wr_a <= 1'b1;
-            luma_regs_aw <= 1'b1;
             // 18-bits : llllllppppppppaaaa
             case (luma_regs_wr_nibble)
                 2'b00: //luma

@@ -28,4 +28,10 @@ void main_menu(void)
     RUN_TEST(vmem_b);
     RUN_TEST(vmem_idx_a);
     RUN_TEST(vmem_idx_b);
+    RUN_TEST(auto_inc_ovl_luma);
+    RUN_TEST(auto_inc_ovl_phase);
+    RUN_TEST(auto_inc_ovl_ampl);
+    RUN_TEST(auto_dec_ovl_luma);
+    RUN_TEST(auto_inc_ovl_luma_b);
+    RUN_TEST(auto_inc_ovl_rgb);
 }

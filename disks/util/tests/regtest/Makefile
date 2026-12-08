@@ -9,7 +9,8 @@ OBJS=../../common/main.o menu.o ../../common/data.o ../../common/util.o \
      test_auto_dec_vmem_b.o \
      test_noop_vmem.o \
      test_vmem.o \
-     test_vmem_idx.o
+     test_vmem_idx.o \
+     test_auto_overlay.o
 
 regtest.prg: $(OBJS)
 	cl65 -o regtest.prg $(OBJS)

@@ -281,6 +281,12 @@ task write_ram(
                 // values within the 24 bit register, we
                 // have to read it first, then write.
 `ifdef CONFIGURABLE_RGB
+                // Flag the auto inc/dec here, on the tick the write is
+                // latched, like video_ram_aw. Setting it from the pre_wr
+                // stage lands on the same tick the auto inc block clears
+                // it and the port never advances. Outside the eeprom_bank
+                // check so a write skipped for another chip still advances.
+                color_regs_aw <= 1'b1;
 `ifdef HAVE_EEPROM
                 if (eeprom_bank == chip) begin
 `endif
@@ -297,6 +303,7 @@ task write_ram(
 `ifdef CONFIGURABLE_LUMAS
             /* verilator lint_off WIDTH */
             else if (ram_lo >= `EXT_REG_LUMA0 && ram_lo <= `EXT_REG_LUMA15) begin
+                luma_regs_aw <= 1'b1; // see color_regs_aw above
 `ifdef HAVE_EEPROM
                 if (eeprom_bank == chip) begin
 `endif
@@ -310,6 +317,7 @@ task write_ram(
                 persist_eeprom(do_persist, ram_lo, {2'b0, data[5:0]});
             end
             else if (ram_lo >= `EXT_REG_PHASE0 && ram_lo <= `EXT_REG_PHASE15) begin
+                luma_regs_aw <= 1'b1; // see color_regs_aw above
 `ifdef HAVE_EEPROM
                 if (eeprom_bank == chip) begin
 `endif
@@ -323,6 +331,7 @@ task write_ram(
                 persist_eeprom(do_persist, ram_lo, data[7:0]);
             end
             else if (ram_lo >= `EXT_REG_AMPL0 && ram_lo <= `EXT_REG_AMPL15) begin
+                luma_regs_aw <= 1'b1; // see color_regs_aw above
 `ifdef HAVE_EEPROM
                 if (eeprom_bank == chip) begin
 `endif
