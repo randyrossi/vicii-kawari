@@ -29,11 +29,45 @@
 // Serializer - does not use any vendor IP so there
 // may be limits on how fast clk_pixel_x10 can be
 // due to component switching limits.
+//
+// CLOCK DOMAIN CROSSING
+//
+// The three 10 bit words arrive from the clk_pixel domain and are
+// loaded into the shift registers once per pixel in the clk_pixel_x10
+// domain. The load must not happen while the words are changing.
+//
+// The load point is found by the fast domain itself. clk_pixel toggles
+// pix_toggle on every pixel. The fast domain puts it through a
+// synchronizer and looks for the change, which marks (to within one
+// fast cycle) where the pixel boundary is. The words are loaded a few
+// fast cycles after that, in the middle of the 10 fast cycles they
+// are stable for:
+//
+//    fast edge    0  1  2  3  4  5  6  7  8  9  10
+//    words        X--<======== stable ========>--X
+//    load                    ^^^^^^^^^^^^^
+//
+// Counting fast edges from the clk_pixel edge that launched the words,
+// pix_toggle is seen on edge 1 to 3 and the load follows 4 edges later
+// (give or take the one that is tolerated), so it lands on edge 4 to 8.
+// The words are stable from edge 3 to edge 10 provided they and
+// pix_toggle reach the fast domain within 3 fast cycles. That is what the
+// set_multicycle_path lines in the sdc file allow, so those paths no
+// longer need to make it across in a single 3.4ns fast cycle and the
+// serializer does not have to be placed right next to the encoders.
+// See boards/rev_4G/TMDS.md.
+//
+// The position within the pixel (ring) free runs and is only forced
+// when the detected pixel boundary is more than one fast cycle away
+// from where it is expected. It therefore starts by itself, recovers
+// by itself if it is ever upset, and is not disturbed by the boundary
+// being seen one cycle early or late. Nothing here depends on reset
+// or on the phase between the two clocks.
 module serializer
 (
     input clk_pixel,
     input clk_pixel_x10,
-    input reset,
+    input reset, // unused
     input [9:0] tmds_internal0,
     input [9:0] tmds_internal1,
     input [9:0] tmds_internal2,
@@ -45,53 +79,45 @@ module serializer
     reg [9:0] tmds_shift1;
     reg [9:0] tmds_shift2;
 
-    // We must capture the data from tmds_internal on every
-    // positive edge of the slow clock.  The tmds_control flag
-    // toggles each posedge and we will detect transitions on
-    // the fast clock to signal load.
-    reg[9:0] tmds_control;
+    // Changes on the same clk_pixel edge the tmds words do.
+    reg pix_toggle = 1'b0;
+    always @(posedge clk_pixel) pix_toggle <= ~pix_toggle;
+
+    // Bring it into the fast domain and find the change.
+    (* async_reg="true" *) reg [2:0] pix_toggle_s = 3'b0;
     always @(posedge clk_pixel_x10)
-      if (reset)
-         tmds_control <= 10'b0000000001;
-      else
-         tmds_control <= { tmds_control[0], tmds_control[9:1] };
+        pix_toggle_s <= { pix_toggle_s[1:0], pix_toggle };
 
-    // Trigger load signal when we see a transition on the shift register.
-    // This will latch the data from tmds_internal just as we shift
-    // the last bit of the previous data.
+    reg pix_edge = 1'b0;
+    always @(posedge clk_pixel_x10)
+        pix_edge <= pix_toggle_s[2] ^ pix_toggle_s[1];
+
+    // One hot position within the pixel. ring[0] is the load pulse.
+    // pix_edge is expected while ring[9] is set, which makes the next
+    // fast cycle the load. One cycle either side is left alone.
+    reg [9:0] ring = 10'b0;
+    wire ring_force;
+    assign ring_force = pix_edge & ~(ring[8] | ring[9] | ring[0]);
+    always @(posedge clk_pixel_x10)
+        if (ring_force)
+            ring <= 10'b0000000001;
+        else
+            ring <= { ring[8:0], ring[9] };
+
     wire load;
-    assign load = tmds_control[0];
-
-    // Clock domain crossing
-    reg[9:0] tmds_internal0_1;
-    reg[9:0] tmds_internal0_2;
-    reg[9:0] tmds_internal1_1;
-    reg[9:0] tmds_internal1_2;
-    reg[9:0] tmds_internal2_1;
-    reg[9:0] tmds_internal2_2;
-    always @(posedge clk_pixel_x10) tmds_internal0_1 <= tmds_internal0;
-    always @(posedge clk_pixel_x10) tmds_internal0_2 <= tmds_internal0_1;
-    always @(posedge clk_pixel_x10) tmds_internal1_1 <= tmds_internal1;
-    always @(posedge clk_pixel_x10) tmds_internal1_2 <= tmds_internal1_1;
-    always @(posedge clk_pixel_x10) tmds_internal2_1 <= tmds_internal2;
-    always @(posedge clk_pixel_x10) tmds_internal2_2 <= tmds_internal2_1;
+    assign load = ring[0];
 
     // Fast clock picks up the data on load signal, just as we finished
-    // shifting out the last but from the previous load.
-    always @(posedge clk_pixel_x10) tmds_shift0 <= load ? tmds_internal0_2 : tmds_shift0 >> 1;
-    always @(posedge clk_pixel_x10) tmds_shift1 <= load ? tmds_internal1_2 : tmds_shift1 >> 1;
-    always @(posedge clk_pixel_x10) tmds_shift2 <= load ? tmds_internal2_2 : tmds_shift2 >> 1;
+    // shifting out the last bit from the previous load.
+    always @(posedge clk_pixel_x10) tmds_shift0 <= load ? tmds_internal0 : tmds_shift0 >> 1;
+    always @(posedge clk_pixel_x10) tmds_shift1 <= load ? tmds_internal1 : tmds_shift1 >> 1;
+    always @(posedge clk_pixel_x10) tmds_shift2 <= load ? tmds_internal2 : tmds_shift2 >> 1;
 
     // This is a fast clock generator signal
-    //reg [9:0] tmds_shift_clk_pixel;
-    (* async_reg="true" *) reg [9:0] tmds_shift_clk_pixel;
-    always @(posedge clk_pixel_x10) begin
-       if (reset)
-          tmds_shift_clk_pixel <= 10'b0000011111;
-       else
-          tmds_shift_clk_pixel <= 
-              load ? 10'b0000011111 : tmds_shift_clk_pixel >> 1;
-    end
+    reg [9:0] tmds_shift_clk_pixel = 10'b0000011111;
+    always @(posedge clk_pixel_x10)
+        tmds_shift_clk_pixel <=
+            load ? 10'b0000011111 : tmds_shift_clk_pixel >> 1;
 
     // Final output for both data and clock signals.
     always @(posedge clk_pixel_x10) tmds[0] <= tmds_shift0[0];

@@ -122,6 +122,12 @@ module addressgen(
            input [63:0] sprite_ptr_o,
            input [47:0] sprite_mc_o,
            input [15:0] phi_phase_start,
+`ifdef ENHANCED_SPRITES
+           // {sprite pointer, sprite mc} of the current sprite. Shared
+           // with the hires address generator for the extra bitplane
+           // fetches of enhanced sprites.
+           output [13:0] sprite_s_addr,
+`endif
            output reg [11:0] ado,
            output ras,
            output ras_registers,
@@ -156,6 +162,13 @@ assign sprite_mc[4] = sprite_mc_o[23:18];
 assign sprite_mc[5] = sprite_mc_o[17:12];
 assign sprite_mc[6] = sprite_mc_o[11:6];
 assign sprite_mc[7] = sprite_mc_o[5:0];
+
+// s-access address of the current sprite
+wire [13:0] s_addr;
+assign s_addr = {sprite_ptr[sprite_cnt], sprite_mc[sprite_cnt]};
+`ifdef ENHANCED_SPRITES
+assign sprite_s_addr = s_addr;
+`endif
 
 // DRAM refresh counter
 reg [7:0] refc;
@@ -215,7 +228,7 @@ begin
             vic_addr_now = vic_addr;
         end `VIC_HS1, `VIC_LS2, `VIC_HS3:
             if (!aec) begin
-                vic_addr = {sprite_ptr[sprite_cnt], sprite_mc[sprite_cnt]}; // s-access
+                vic_addr = s_addr; // s-access
                 vic_addr_now = vic_addr;
             end else begin
                 if (ecm_old) begin// ecm

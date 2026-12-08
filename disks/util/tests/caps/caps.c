@@ -22,6 +22,7 @@ static const struct cap caps[] = {
     { "cap_persist_bit",     CAP_PERSIST_BIT },
     { "cap_hires_bit",       CAP_HIRES_BIT },
     { "cap_coproc_bit",      CAP_COPROC_BIT << 8 },
+    { "cap_enh_sprites_bit", CAP_ENH_SPRITES_BIT << 8 },
 };
 
 #define NUM_CAPS (sizeof(caps) / sizeof(caps[0]))

@@ -205,6 +205,22 @@ module registers
            output reg [7:0] hires_cursor_hi,
            output reg [7:0] hires_cursor_lo,
 `endif
+`ifdef ENHANCED_SPRITES
+           // The enhanced sprite registers (0xe0-0xef) are held in
+           // vicii.v rather than here. write_ram is elaborated once per
+           // call site so registers written directly from it get a copy
+           // of their write logic for each one. Instead, a write is
+           // handed off as a one tick strobe.
+           output reg sprite_enh_wr = 1'b0,
+           output reg [3:0] sprite_enh_wr_addr,
+           output reg [7:0] sprite_enh_wr_data,
+           // One tick strobe to clear all enhanced sprite registers
+           output reg sprite_enh_rst = 1'b0,
+           // For read back only
+           input [7:0] sprite_enh_en,
+           input [63:0] sprite_enh_base_lo,
+           input [7:0] sprite_enh_base_hi,
+`endif
 `ifdef WITH_SPI
            output reg    spi_d = 1'b1,
            input         spi_q,
@@ -738,6 +754,11 @@ end
 // Master process block for registers
 always @(posedge clk_dot4x)
 begin
+`ifdef ENHANCED_SPRITES
+    // One tick strobes. Set again below when needed.
+    sprite_enh_wr <= 1'b0;
+    sprite_enh_rst <= 1'b0;
+`endif
     handle_persist(rst);
 
     if (rst) begin
@@ -961,6 +982,9 @@ begin
             hires_color_base <= 4'b0000;
             hires_cursor_hi <= 8'b0;
             hires_cursor_lo <= 8'b0;
+`ifdef ENHANCED_SPRITES
+            sprite_enh_rst <= 1'b1;
+`endif
             spi_reg_activated <= 1'b0;
 `ifdef HAVE_EEPROM
             state_ctr_reset_for_read <= 1;

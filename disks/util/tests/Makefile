@@ -12,6 +12,7 @@ subdirs:
 	$(MAKE) -C hires
 	$(MAKE) -C sprcoll
 	$(MAKE) -C caps
+	$(MAKE) -C enhspr
 
 clean:
 	$(MAKE) -C lumatest clean
@@ -25,3 +26,4 @@ clean:
 	$(MAKE) -C hires clean
 	$(MAKE) -C sprcoll clean
 	$(MAKE) -C caps clean
+	$(MAKE) -C enhspr clean

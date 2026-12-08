@@ -200,7 +200,17 @@ task read_ram(
                         };
                     end
                     `EXT_REG_CAP_HI:
-                        dbo <= { 7'b0, `HAS_COPROC_CAP };
+                        dbo <= { 6'b0, `HAS_ENH_SPRITES_CAP, `HAS_COPROC_CAP };
+`ifdef ENHANCED_SPRITES
+                    `EXT_REG_SPRITE_ENH:
+                        dbo <= sprite_enh_en;
+                    `EXT_REG_SPRITE_ENH_BASE_MSB:
+                        dbo <= sprite_enh_base_hi;
+                    8'he8, 8'he9, 8'hea, 8'heb,
+                    8'hec, 8'hed, 8'hee, 8'hef:
+                        // EXT_REG_SPRITE_ENH_BASE0-7. Sprite = low 3 bits
+                        dbo <= sprite_enh_base_lo[{ram_lo[2:0], 3'b0} +: 8];
+`endif
 `ifdef CPU_COPROC_ENABLED
                     `EXT_REG_CPU_START_LO:
                         dbo <= cpu_start_lo;
@@ -430,6 +440,21 @@ task write_ram(
                         hires_cursor_lo <= data;
                     `EXT_REG_CURSOR_HI:
                         hires_cursor_hi <= data;
+`endif
+`ifdef ENHANCED_SPRITES
+                    // EXT_REG_SPRITE_ENH, EXT_REG_SPRITE_ENH_BASE_MSB and
+                    // EXT_REG_SPRITE_ENH_BASE0-7. Never persisted and never
+                    // restored from the EEPROM. The registers themselves
+                    // are in vicii.v which ignores the write unless the
+                    // extensions are activated.
+                    8'he0, 8'he1,
+                    8'he8, 8'he9, 8'hea, 8'heb,
+                    8'hec, 8'hed, 8'hee, 8'hef:
+                        if (from_cpu) begin
+                            sprite_enh_wr <= 1'b1;
+                            sprite_enh_wr_addr <= ram_lo[3:0];
+                            sprite_enh_wr_data <= data;
+                        end
 `endif
 `ifdef GEN_LUMA_CHROMA
 `ifdef CONFIGURABLE_LUMAS

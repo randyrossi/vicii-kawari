@@ -28,3 +28,12 @@ set_false_path -from clk_dot4x_ntsc -to clk_dvi_ntsc
 # treat it as a pass/fail check when picking seeds.  See TMDS.md.
 set_output_delay -clock clk_dvi10x_pal -max -4.0 [get_ports {tmds_data_r tmds_data_g tmds_data_b tmds_clock}]
 set_output_delay -clock clk_dvi10x_pal -min 0 [get_ports {tmds_data_r tmds_data_g tmds_data_b tmds_clock}]
+
+# The serializer finds the pixel boundary itself and loads the TMDS words
+# 4 to 8 fast cycles after the pixel clock edge that launched them, so
+# anything going from the pixel clock to the 10x clock has 3 fast cycles
+# to get there. See hdl/efinix_trion/dvi/serializer.v and TMDS.md.
+set_multicycle_path -setup -from clk_dvi_pal -to clk_dvi10x_pal 3
+set_multicycle_path -hold -end -from clk_dvi_pal -to clk_dvi10x_pal 2
+set_multicycle_path -setup -from clk_dvi_ntsc -to clk_dvi10x_ntsc 3
+set_multicycle_path -hold -end -from clk_dvi_ntsc -to clk_dvi10x_ntsc 2

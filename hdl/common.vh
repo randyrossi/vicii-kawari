@@ -403,7 +403,17 @@
 
 `define EXT_REG_EXTENDED_PALETTE_START  8'hd0 // since 1.20
 `define EXT_REG_EXTENDED_PALETTE_END    8'hdf // since 1.20
-// 0xe0 - 0xff unused
+// Per sprite enable bits for enhanced (3 bitplane) sprites.
+// See doc/ENHANCED_SPRITES.md
+`define EXT_REG_SPRITE_ENH              8'he0 // since 1.20
+// Per sprite base for the extra bitplanes of an enhanced sprite. 9 bits
+// each: bit 8 of all sprites in BASE_MSB (one bit per sprite, like the
+// sprite x msb register), low 8 bits in BASE0-BASE7.
+`define EXT_REG_SPRITE_ENH_BASE_MSB     8'he1 // since 1.20
+// 0xe2 - 0xe7 unused
+`define EXT_REG_SPRITE_ENH_BASE0        8'he8 // since 1.20
+`define EXT_REG_SPRITE_ENH_BASE7        8'hef // since 1.20
+// 0xf0 - 0xff unused
 
 // Bits in DISPLAY_FLAGS
 `define SHOW_RASTER_LINES_BIT        0
@@ -469,6 +479,7 @@
 
 // CAP_HI
 `define CAP_COPROC_BIT 0
+`define CAP_ENH_SPRITES_BIT 1
 
 `ifdef GEN_RGB
 `define HAS_RGB_CAP 1'b1
@@ -555,6 +566,22 @@
 `ifndef WITH_RAM
 `define WITH_RAM 1'b1
 `endif
+`endif
+
+// Enhanced sprites fetch two extra bitplanes from video ram through
+// the hires address generator. The planes can be anywhere in the 64k
+// of video ram so we need hires modes and the full 64k.
+// See doc/ENHANCED_SPRITES.md
+`ifdef HIRES_MODES
+`ifdef WITH_64K
+`define ENHANCED_SPRITES 1
+`endif
+`endif
+
+`ifdef ENHANCED_SPRITES
+`define HAS_ENH_SPRITES_CAP 1'b1
+`else
+`define HAS_ENH_SPRITES_CAP 1'b0
 `endif
 
 `endif // common_vh_
