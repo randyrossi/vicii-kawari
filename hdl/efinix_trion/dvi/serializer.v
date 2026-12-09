@@ -49,10 +49,14 @@ module serializer
     // positive edge of the slow clock.  The tmds_control flag
     // toggles each posedge and we will detect transitions on
     // the fast clock to signal load.
+    // The load phase is fixed by the fast edge that first sees reset
+    // released, which clock skew can move by an edge either way.  With
+    // the load four edges later, it always takes a word that settled
+    // well clear of the slow clock edge, whichever edge that was.
     reg[9:0] tmds_control;
     always @(posedge clk_pixel_x10)
       if (reset)
-         tmds_control <= 10'b0000000001;
+         tmds_control <= 10'b0000010000;
       else
          tmds_control <= { tmds_control[0], tmds_control[9:1] };
 
