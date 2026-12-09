@@ -1436,8 +1436,7 @@ begin
                             /* 0x3f */ `VIDEO_MEM_FLAGS:
                             case (dbi[7:0])
                                 /* "V" */ 8'd86:
-                                    if (extra_regs_activation_ctr == 2'd0)
-                                        extra_regs_activation_ctr <= extra_regs_activation_ctr + 2'b1;
+                                    extra_regs_activation_ctr <= 2'd1;
                                 /* "I" */ 8'd73:
                                     if (extra_regs_activation_ctr == 2'd1)
                                         extra_regs_activation_ctr <= extra_regs_activation_ctr + 2'b1;
