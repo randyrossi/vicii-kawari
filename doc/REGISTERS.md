@@ -6,15 +6,32 @@ In addition to being compatible with a genuine VIC-II, VIC-II Kawari adds a numb
 
 ## Extra Registers
 
-Extra registers are enabled through the activation port (0xd03f) by poking it with the PETSCII bytes "VIC2". This prevents existing software from unintentionally triggering extra registers. NOTE: If lock bit jumper #2 is removed, extra registers cannot be activated.
+Registers 0xd02f - 0xd03f are hidden until the extra registers are activated. This prevents existing software from unintentionally triggering them. While hidden, 0xd03f reads 0xff like any unused VIC-II register.
 
-### BASIC
-    POKE 53311,ASC("V")
-    POKE 53311,ASC("I")
-    POKE 53311,ASC("C")
-    POKE 53311,ASC("2")
+### Activating
 
-### 6510 ASSEMBLY
+1. Write the four bytes "VIC2" (86, 73, 67, 50) to the activation port 0xd03f, in that order with no other write to 0xd03f in between.
+2. Write 0 to 0xd03f. Once activated, 0xd03f is the VIDEO_MEM_FLAGS register, so this clears any port function, overlay or persist flag a previous program left set.
+3. Read 0xd03f back. If it is 0, the extra registers are active. If it is anything else (0xff on a genuine VIC-II or a locked Kawari), they are not and the program must not use them.
+
+Step 3 is the only way to know that activation worked. The four writes are harmless on a genuine VIC-II, but they are also silently ignored there, and on a Kawari with lock bit jumper #2 removed (see Hardware Locks).
+
+Notes:
+
+* The sequence must be the last four writes to 0xd03f. Any other byte restarts the match, and a "V" always starts a new one, so it is safe to simply write the whole sequence again.
+* It is safe to perform the procedure when the extra registers are already active. In that case the four bytes land in VIDEO_MEM_FLAGS (the final "2" turns on the registers overlay and auto decrement on port 1), so do not skip step 2.
+* Activation survives a CPU reset. It is only cleared by a power cycle or by deactivating.
+* Activation only makes the registers visible. Their contents (video memory pointers, index registers, video modes) are whatever the previous program left, so initialize the ones you use.
+
+#### BASIC
+    10 POKE 53311,ASC("V")
+    20 POKE 53311,ASC("I")
+    30 POKE 53311,ASC("C")
+    40 POKE 53311,ASC("2")
+    50 POKE 53311,0
+    60 IF PEEK(53311)<>0 THEN PRINT "KAWARI NOT DETECTED":END
+
+#### 6510 ASSEMBLY
     LDA #86 ; 'V'
     STA $d03f
     LDA #73 ; 'I'
@@ -23,8 +40,30 @@ Extra registers are enabled through the activation port (0xd03f) by poking it wi
     STA $d03f
     LDA #50 ; '2'
     STA $d03f
+    LDA #0
+    STA $d03f
+    LDA $d03f
+    BNE not_detected ; not a Kawari, or extensions are locked
 
-Once activated, registers 0xd02f - 0xd03f become available and may be used to access VIC-II Kawari extra features. Extra regsters can be deactivated again by setting bit 8 of 0xd03f to 1.
+NOTE: Assemblers and compilers targeting the C64 may translate character literals to PETSCII, which turns 'V', 'I' and 'C' into different bytes. Use the numeric values.
+
+### Deactivating
+
+1. Put the chip back into a state legacy software expects. Deactivating hides the registers but does not reset them, and the hires registers are only reset by a CPU reset while the extra registers are active. At a minimum turn hires off (VIDEO_MODE1) if it was turned on.
+2. Write 0x80 (BIT 8 set, all other bits clear) to 0xd03f. The other bits of this write are still stored in VIDEO_MEM_FLAGS, so writing exactly 0x80 also clears the port functions, overlay and persist flags.
+3. Read 0xd03f back. It reads 0xff once the registers are hidden.
+
+After this, registers 0xd02f - 0xd03f behave as on a genuine VIC-II until the activation procedure is performed again.
+
+#### BASIC
+    10 POKE 53311,128
+    20 IF PEEK(53311)<>255 THEN PRINT "DEACTIVATE FAILED"
+
+#### 6510 ASSEMBLY
+    LDA #$80
+    STA $d03f
+
+NOTE: On older firmware prior to 1.20, the first "VIC2" after a deactivate (or after an aborted partial sequence) is ignored and the read back in step 3 of the activation procedure is 0xff. Programs that must run on such firmware can repeat the activation procedure once before giving up. The disks/util/tests/reactivate test checks this behavior.
 
 ### Extra Registers Table
 
