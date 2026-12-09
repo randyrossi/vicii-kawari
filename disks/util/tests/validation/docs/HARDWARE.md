@@ -1,0 +1,82 @@
+# Hardware run sheet
+
+## Record the configuration
+
+Record date, tester, C64 motherboard revision, VIC model/video standard, CIA
+models, Kawari PCB or Chameleon core release/commit, boot method, output type,
+monitor/capture device, extensions/persistence/SPI lock states, and turbo state.
+On Chameleon use normal speed and no USB polling while a test executes. Its
+SDRAM, cache and real CIA/SID integration are not represented by this VICE core.
+
+Use a fresh boot and load the bench as described in README.md. Record the PRG
+SHA-256 from `build/manifest.json`, summary photo, counts, first failure ID, and
+all eight visual photos. A VICE failure is not an expected hardware pass/fail:
+use the specified behavior and compare the actual failure details.
+
+## Acceptance steps
+
+| Step | Action | Acceptance |
+|---|---|---|
+| 1 | Run native bench, wait for result screen | State 01, no unexpected skips, all applicable cases pass; every failure investigated against CASES.md |
+| 2 | SPACE to 80-column screen; observe at least 2 seconds | 80 cells x 25 rows, stable edges; blink changes phase every 32 frames; underline/reverse/alternate font visible without corrupting other cells |
+| 3 | SPACE to cell bitmap | Eight repeating byte patterns, full-width 640 pixels, 25 color rows, stable first/last cells |
+| 4 | SPACE through three packed modes | 16 bars in 320/160 modes; four colors repeated in 640 mode; bottom 16 lines alternate fine ascending/descending color sequences; no duplicated/missing bytes |
+| 5 | SPACE to enhanced multicolor | Alternating groups of eight narrow/wide cells; eight distinct palettes shared by matching low 3 color bits; no stock global-color restriction |
+| 6 | SPACE to sprite screen | Solid sprite at logical display (80,50), 24x21 legacy pixels; pattern visible around it; no speckled or partial sprite |
+| 7 | SPACE to changed palette | Every color-1 bar/ruler sample is white; other 15 colors unchanged |
+| 8 | SPACE back to summary | Starting RGB/extended palettes restored; counts unchanged |
+| 9 | Reset/reload, repeat 10 times | Identical logical results; no intermittent port/cache/IRQ faults |
+| 10 | PAL/NTSC and motherboard repeats | Record each combination separately; do not infer NTSC hardware behavior from emulator PAL/NTSC runs |
+
+Use `FEATURES.md` for the remaining output, persistence, locks, cursor, collision
+edge cases and long-term system compatibility procedures. Mark **NOT RUN** until
+they have actually been performed. An unsupported connector/build option is
+**N/A**, with its reason, rather than PASS.
+
+## Retrieve every native failure
+
+The complete binary buffer is main RAM `$C000-$C7FF`, not VRAM. With a debugger
+or stopped Chameleon USB read, save exactly 2048 bytes before resetting. Avoid
+USB reads during timing-sensitive execution; after the summary there is no
+ongoing native test. See README.md for record layout.
+
+If no memory-dump path is available, a warm reset often preserves this main RAM
+buffer. Verify its signature first; if reset erased it, use a debugger or the
+summary photo instead. These BASIC statements can print all non-pass records
+after resetting to BASIC, provided the signature still reads 75,87,84,1:
+
+```basic
+10 PRINT PEEK(49152),PEEK(49153),PEEK(49154),PEEK(49155)
+20 FOR I=0 TO PEEK(49167)-1
+30 A=49184+8*I:S=PEEK(A+1)
+40 IF S=1 THEN 70
+50 PRINT "ID";PEEK(A);" STATUS";S;" EXP";PEEK(A+2);" GOT";PEEK(A+3)
+60 PRINT "ADDR";PEEK(A+4)+256*PEEK(A+5);" INDEX";PEEK(A+6)+256*PEEK(A+7)
+70 NEXT
+```
+
+These numbers are decimal; CASES.md uses hexadecimal IDs. Status 2 means FAIL,
+3 SKIP, 4 TIMEOUT. For a large comparison, report address/base plus index and
+expected/actual, not merely the total count. Keep emulator and hardware result
+files separate so a hardware run cannot overwrite the reference evidence.
+
+## Physical-only extensions
+
+- **Outputs:** use a color-bar/crosshatch display and suitable scope/capture gear.
+  Measure sync/frame rate, analog RGB or luma/chroma, DVI and Lumacode only where
+  the physical board supplies them. A PNG establishes none of these voltages.
+- **Persistence:** use the board's config utility, one reversible setting, busy
+  polling and a cold boot; restore the original value and verify again.
+- **Locks/reset:** power down before changing jumpers; test each documented
+  lock and the board's optional reset connection independently.
+- **Flash:** use official firmware tools and a verified board-specific image
+  only during planned maintenance, with a recovery method. No generic scratch
+  flash address is assumed or erased by this suite.
+- **Compatibility:** run VIC-II timing regressions and representative software,
+  then exercise real CIA IRQ/NMI, disk activity, SID playback and cartridge/REU
+  activity while hires and the CPU are active. Keep performance measurements
+  separate from logical correctness results.
+
+The native run deliberately leaves CIA/CPU state under diagnostic control; it
+does not promise a return to the program that launched it. Reset before using
+ordinary software again.
