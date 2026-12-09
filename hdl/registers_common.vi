@@ -1450,9 +1450,13 @@ begin
                                 /* "2" */ 8'd50:
                                     // extensions_lock must CLOSED
                                     if (extra_regs_activation_ctr == 2'd3
-                                            && ~extensions_lock)
+                                            && ~extensions_lock) begin
                                         extra_regs_activated <= 1'b1;
-                                    else
+                                        // Don't leave the counter at 3 or a
+                                        // lone "2" would unlock again after
+                                        // a deactivate.
+                                        extra_regs_activation_ctr <= 2'd0;
+                                    end else
                                         extra_regs_activation_ctr <= 2'd0;
                                 default:
                                     extra_regs_activation_ctr <= 2'd0;

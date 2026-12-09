@@ -13,6 +13,7 @@ subdirs:
 	$(MAKE) -C sprcoll
 	$(MAKE) -C caps
 	$(MAKE) -C enhspr
+	$(MAKE) -C reactivate
 
 clean:
 	$(MAKE) -C lumatest clean
@@ -27,3 +28,4 @@ clean:
 	$(MAKE) -C sprcoll clean
 	$(MAKE) -C caps clean
 	$(MAKE) -C enhspr clean
+	$(MAKE) -C reactivate clean
