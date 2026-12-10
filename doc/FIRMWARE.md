@@ -59,23 +59,23 @@ For Spartan6 boards, a Xilinx programmer and ISE 14.7 is required to flash an .m
 
 Download firmware updates here: [README.md](../disks/util/flash/README.md)
 
-Version | Notes
---------|--------
-1.20    | Fixed Sprite-background collisions on hires, 6502-coprocessor, DVI regression fix, opional enhanced multic color mode
-1.19    | Fixed DRAM refresh pattern not matching original chip (to support SPL HD-64 HDMI Modulator). Some internal optimizations.
-1.17    | Added 480p/576p version of DVI firmware for monitors that don't like to sync to the default. Also cenetered stuff better.  Added LUMACODE experimental feature.
-1.16    | Fixed 2 blitter bugs. Added IRQ status/control bits for DMA operations.
-1.15    | Fixed some DVI signal stability issues. Also made RGB H/V sync match that of composite.
-1.14    | Composite/s-video was shifted from original - fixed (NTSC/PAL)<br>Analog RGB video was shifted 10 pixels - fixed (NTSC/PAL)<br>Fixed B/W only image when using motherboard PAL clock (some monitors)<br>Made luma vertical blanking closer to NTSC/PAL spec<br>Add NTSC50 and PAL60 options (YMMV)<br>Fix dot clock not available on DVI builds (large)<nr>Set addr/moved CAS/RAS fall times earlier in cycle for some slower DRAMs<br>Single build that works with both DRAM and static ram modules (DIY Chris, Saruman)
-1.10    | Active image for Large Trion
-1.9     | Fallback image for Large Trion
-1.8     | Fixes #6 - Analog RGB issue, NTSC VGA picture was dark or had no blue
-1.6     | Intermediate dotclock or static ram build<br>Identical to 1.5<br>To be replaced soon.
-1.5     | Active image (initial release)<br>Identical to 1.4
-1.4     | Fallback image (initial release)<br>First firmware with all features (blitter, dma, 160x200, white line, etc)<br>Does not work with SaRuMan + 250407<br>DMA xfer does not work on short boards (but short boards not recommended anyway)
-0.8     | Active image shipped on some beta boards (model T)
-0.7     | Fallback image shipped on some later beta boards (model T)<br>Fixes flash bug
-0.4     | Active image shipped on some later beta boards (model T)
-0.3     | Fallback image shipped on some later beta boards (model T)
-0.2     | Active image shipped on first beta board (model T)<br>Can be used to flash fallback image if needed to fix flash bug on 0.1
-0.1     | Fallback image shipped on first beta board (model T)<br>Had a flashing bug and should be overwritten with latest fallback image
+| Version | Notes
+| --------|--------
+| 1.20    | * Fixed Sprite-background collisions on hires modes <br> * 6502-coprocessor <br> * DVI regression fixes <br> * opional enhanced multic color mode and enhanced sprites
+| 1.19    | * Fixed DRAM refresh pattern not matching original chip (to support SPL HD-64 HDMI Modulator) <br> * Some internal optimizations.
+| 1.17    | * Added 480p/576p version of DVI firmware for monitors that don't like to sync to the default <br> * Also cenetered stuff better <br> * Added LUMACODE experimental feature
+| 1.16    | * Fixed 2 blitter bugs <br> * Added IRQ status/control bits for DMA operations
+| 1.15    | * Fixed some DVI signal stability issues <br> * Also made RGB H/V sync match that of composite
+| 1.14    | * Composite/s-video was shifted from original <br> * fixed (NTSC/PAL) <br> * Analog RGB video was shifted 10 pixels <br> * fixed (NTSC/PAL) <br> * Fixed B/W only image when using motherboard PAL clock (some monitors) <br> * Made luma vertical blanking closer to NTSC/PAL spec <br> * Add NTSC50 and PAL60 options (YMMV) <br> * Fix dot clock not available on DVI builds (large) <br> * Set addr/moved CAS/RAS fall times earlier in cycle for some slower DRAMs <br> * Single build that works with both DRAM and static ram modules (DIY Chris, Saruman)
+| 1.10    | * Active image for Large Trion
+| 1.9     | * Fallback image for Large Trion
+| 1.8     | * Fixes #6 - Analog RGB issue, NTSC VGA picture was dark or had no blue
+| 1.6     | * Intermediate dotclock or static ram build <br> * Identical to 1.5 <br> * To be replaced soon.
+| 1.5     | * Active image (initial release) <br> * Identical to 1.4
+| 1.4     | * Fallback image (initial release) <br> * First firmware with all features (blitter, dma, 160x200, white line, etc) <br> * Does not work with SaRuMan + 250407 <br> * DMA xfer does not work on short boards (but short boards not recommended anyway)
+| 0.8     | * Active image shipped on some beta boards (model T)
+| 0.7     | * Fallback image shipped on some later beta boards (model T) <br> * Fixes flash bug
+| 0.4     | * Active image shipped on some later beta boards (model T)
+| 0.3     | * Fallback image shipped on some later beta boards (model T)
+| 0.2     | * Active image shipped on first beta board (model T) <br> * Can be used to flash fallback image if needed to fix flash bug on 0.1
+| 0.1     | * Fallback image shipped on first beta board (model T) <br> * Had a flashing bug and should be overwritten with latest fallback image
