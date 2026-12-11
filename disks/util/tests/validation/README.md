@@ -1,7 +1,7 @@
 # Kawari 1.20 validation bench
 
-One native C64 program that checks the Kawari 1.20 extended features: 117
-automated cases with exact expected values, plus nine graphics screens to
+One native C64 program that checks the Kawari 1.20 extended features: 122
+automated cases with exact expected values, plus ten graphics screens to
 check by eye. It is meant as a regression suite: run it on a board (or in the
 Kawari VICE fork) before and after a firmware change and compare the results.
 
@@ -11,16 +11,15 @@ overlay registers, all 64 KB of VRAM, the UMUL/UDIV/SMUL/SDIV maths unit, VRAM
 fill and copy, DRAM/VRAM DMA in all four CIA banks, the 2bpp and 4bpp blitter
 (every raster operation, transparency and sub-byte alignment), RGB and
 extended palettes, the composite luma/phase/amplitude registers, hires sprite
-collisions and the optional 6502
-co-processor. Every case and its ID is in [docs/CASES.md](docs/CASES.md);
+collisions, enhanced sprites and the optional 6502 co-processor. Every case and its ID is in [docs/CASES.md](docs/CASES.md);
 [docs/FEATURES.md](docs/FEATURES.md) lists every 1.20 feature and how it is
 (or should be) verified.
 
 Cases that need a feature the board doesn't report in its capability bytes
-(hires modes, RGB palette, configurable luma, co-processor) are skipped, not
-failed.
+(hires modes, RGB palette, configurable luma, co-processor, enhanced sprites)
+are skipped, not failed.
 
-The summary screen shows the bench version (`VERSION 2026-12-10`); it is set
+The summary screen shows the bench version (`VERSION 2026-12-11`); it is set
 by `BENCH_VERSION` in `tools/build.py`.
 
 ## Running it
@@ -58,13 +57,29 @@ Press SPACE to step through the graphics screens:
    in the start-up colours; colour 1 gets new luma, phase and amplitude and
    turns from white to a saturated colour, if CAP_LO bit 4 (configurable
    luma) is set.
+10. Enhanced sprites (grey border), if CAP_HI bit 1 is set: eight sprites over
+    a black text screen, each showing pixel values 0-7 in 3-pixel bands
+    (0 is transparent). Sprite n has colour register n, so each starts at a
+    different extended palette. Sprites 0-3 are normal size, 4-7 expanded.
 
 Without hires (CAP_LO bit 7), screens 1-8 are skipped and SPACE goes straight
-to screen 9. The next SPACE restores the summary and the starting
-RGB/extended/composite palettes. The bench never
+to screen 9. Without enhanced sprites, screen 10 is skipped. The last SPACE
+restores the summary and the starting RGB/extended/composite palettes. The bench never
 unlocks SPI, writes flash, saves to EEPROM, or changes the video standard or
 output sync. [docs/HARDWARE.md](docs/HARDWARE.md) is a run sheet for hardware
 testing, including how to read back every failure record.
+
+## Enhanced sprites
+
+Cases `76`-`7A` need CAP_HI bit 1. Apart from the register read-back they use
+sprite/sprite collisions, so they give an exact result on real hardware with
+no camera: sprite 0 has an empty plane 0 and overlaps a solid sprite 1, so
+`$D01E` shows a collision only if sprite 0's planes 1 and 2 were fetched.
+They check that plane 1 alone and plane 2 alone make a pixel opaque, that the
+plane base is the full 9 bits (`$E1` bit n + `$E8+n`), that a sprite with its
+multicolour bit set is fetched the legacy way, and that a deactivate clears
+`SPRITE_ENH` but keeps the bases, as `vicii.v` does. Screen 10 shows the
+colours; `check_visuals.py` checks it pixel by pixel.
 
 ## Early 1.20 builds
 
@@ -134,11 +149,13 @@ done
 ```
 
 It exits 1 unless every case passed (with `--color`, the other scheme's
-palette case may skip). VICE `main` from `2c4169e` passes every case; older
-builds and the differences they had are listed in
+palette case may skip). VICE `main` at `2c4169e` passes every case except
+`7A` (it keeps `SPRITE_ENH` through a deactivate); older builds and the
+differences they had are listed in
 [docs/VICE-RESULTS.md](docs/VICE-RESULTS.md).
-`check_visuals.py` compares the 320/640/160 packed modes, the sprite and the
-palette changes pixel by pixel against the programmed pattern. Screenshots
+`check_visuals.py` compares the 320/640/160 packed modes, the sprite, the
+palette changes and the enhanced sprites pixel by pixel against the programmed
+pattern. Screenshots
 need the headless palette refresh (vicii-kawari-vice PR #8).
 
 ## Result buffer
@@ -168,7 +185,7 @@ index.
 
 | Target | Result |
 |---|---|
-| Kawari VICE `main` at `2c4169e` (PAL, NTSC, D64; rgb and yuv) | 116 pass, 0 fail, 1 skip (the other colour scheme's palette case) |
-| Kawari 1.20 core on a Turbo Chameleon 64 | all 116 cases of the 2026-12-08 version pass (its activation counter is fixed); this version not yet run there |
+| Kawari VICE `main` at `2c4169e` (PAL, NTSC, D64; rgb and yuv) | 120 pass, 1 fail (`7A`), 1 skip (the other colour scheme's palette case) |
+| Kawari 1.20 core on a Turbo Chameleon 64 | all 116 cases of the 2026-12-08 version pass (its activation counter is fixed); no enhanced sprites yet, so `76`-`7A` would skip |
 | Real Kawari boards, first 1.20 build | case 02 fails as above (MAINLH, and a board reporting `$DE/$01`) |
 | Real Kawari boards, re-released 1.20 | full runs with this version pending |

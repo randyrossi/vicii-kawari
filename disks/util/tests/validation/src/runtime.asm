@@ -378,6 +378,13 @@ summary:
     cmp #3
     beq summary_no_restore
     jsr restore_palettes
+    ; Screen 10 leaves enhanced sprites on; switch them off again.
+    lda $c00b
+    and #2
+    beq summary_no_restore
+    lda #$e0
+    ldx #0
+    jsr overlay_write
 summary_no_restore:
     lda #0
     sta $d01a
@@ -555,7 +562,7 @@ space_release:
     beq space_release
     inc $e0
     lda $e0
-    cmp #10
+    cmp #11
     bcc dispatch_visual
     jmp summary
 dispatch_visual:

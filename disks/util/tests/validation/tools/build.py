@@ -15,7 +15,30 @@ GATES = {
     'rgb': (0xc00a, 0x08),     # CAP_LO bit 3 CAP_CONFIG_RGB_BIT
     'luma': (0xc00a, 0x10),    # CAP_LO bit 4 CAP_CONFIG_LUMA_BIT (luma/phase/amplitude)
     'coproc': (0xc00b, 0x01),  # CAP_HI bit 0 CAP_COPROC_BIT
+    'enhspr': (0xc00b, 0x02),  # CAP_HI bit 1 CAP_ENH_SPRITES_BIT
 }
+
+# Enhanced sprite registers (extra register overlay).
+SPRITE_ENH, SPRITE_ENH_BASE_MSB, SPRITE_ENH_BASE0 = 0xe0, 0xe1, 0xe8
+
+
+def enh_planes():
+    """Screen 10 sprite: 24 pixels in eight 3-pixel bands of value 0-7, the
+    same on every row. Returns planes 0, 1 and 2, 64 bytes each."""
+    planes = []
+    for plane in range(3):
+        row = bytes(sum((((k * 8 + i) // 3) >> plane & 1) << (7 - i) for i in range(8)) for k in range(3))
+        planes.append(row * 21 + b'\0')
+    return planes
+
+
+def enh_color(sprite, value):
+    """Color index of an enhanced pixel on screen 10: the sprite's color
+    register (= sprite number) picks the starting palette, the value one of
+    the 8 entries after it (pixel_sequencer.v). Screen 10 sets flat extended
+    palette entry f to color 1 + f % 15."""
+    flat = ((sprite + (value >> 2)) & 7) * 4 + (value & 3)
+    return 1 + flat % 15
 
 # Composite luma/phase/amplitude readback patterns, two passes so a register
 # stuck at its power-up value cannot pass by coincidence. Lumas stay at or
@@ -27,7 +50,7 @@ YUV_PATTERNS = [
 
 
 # Shown on the summary screen; change it for every published build.
-BENCH_VERSION = '2026-12-10'
+BENCH_VERSION = '2026-12-11'
 
 
 class Bench:
@@ -96,6 +119,12 @@ class Bench:
             if len(chunk) != 256:
                 self.emit(f'cpx #{len(chunk)}')
             self.emit(f'bne {loop}')
+
+    def vfill(self, address, value, count):
+        """Write count (1-256) copies of value to VRAM through port A."""
+        self.ptr(address, 0, 1)
+        loop = self.label('vfill')
+        self.emit(f'lda #{value}\nldx #{count & 255}\n{loop}:\nsta $d03b\ndex\nbne {loop}')
 
     def verify(self, address, values, port=0):
         values = bytes(values)
@@ -529,11 +558,111 @@ def collision_tests(b):
     b.end()
 
 
+def enh_sprite_setup(b):
+    """Text mode in VIC bank 0. Sprite 1 is solid (pointer $0d, $0340);
+    sprite 0 (pointer $0e, $0380) has an empty plane 0, so it can only be
+    opaque if its extra planes are fetched. Both at the same place, so a
+    sprite/sprite collision in $D01E shows whether sprite 0 has pixels."""
+    b.write(0xd015, 0)
+    b.write(0xdd02, 3)
+    b.write(0xdd00, 3)
+    b.write(0xd018, 0x14)
+    b.write(0xd016, 8)
+    b.write(0xd037, 0)
+    b.write(0xd038, 0)
+    b.write(0xd011, 0x1b)
+    for reg in (0xd010, 0xd017, 0xd01b, 0xd01c, 0xd01d):
+        b.write(reg, 0)
+    fill = b.label('enh_sprite_fill')
+    b.emit(f'ldx #63\n{fill}:\nlda #$ff\nsta $0340,x\nlda #0\nsta $0380,x\ndex\nbpl {fill}')
+    b.write(0x07f8, 0x0e)
+    b.write(0x07f9, 0x0d)
+    b.word(0xd000, 104 | (100 << 8))
+    b.word(0xd002, 104 | (100 << 8))
+
+
+def enh_regs(b, enable=0, base0=0):
+    b.ovwrite(SPRITE_ENH_BASE0, base0 & 255)
+    b.ovwrite(SPRITE_ENH_BASE_MSB, base0 >> 8)
+    b.ovwrite(SPRITE_ENH, enable)
+
+
+def enh_collide(b, expected):
+    """Show sprites 0 and 1, clear $D01E, then expect bits 0-1 = expected."""
+    b.write(0xd015, 3)
+    b.emit('jsr frame_wait\njsr frame_wait\nlda $d01e\njsr frame_wait\njsr frame_wait')
+    b.check(0xd01e, expected, 3)
+    b.write(0xd015, 0)
+
+
+def enh_sprite_tests(b):
+    regs = [SPRITE_ENH, SPRITE_ENH_BASE_MSB] + [SPRITE_ENH_BASE0 + n for n in range(8)]
+    b.start('Enhanced sprite registers $E0, $E1, $E8-$EF read back independently', 'enh-sprites', 'enhspr')
+    for invert in (0, 0xff):
+        values = [(0xa5, 0x3c)[i] if i < 2 else ((i - 2) * 0x25 + 0x13) & 255 for i in range(10)]
+        for reg, value in zip(regs, values):
+            b.ovwrite(reg, value ^ invert)
+        for reg, value in zip(regs, values):
+            b.ovcheck(reg, value ^ invert)
+    for reg in regs:
+        b.ovwrite(reg, 0)
+    b.end()
+
+    # Sprite 0 uses pointer $0e. Its planes 1 and 2 are in the 128 byte
+    # VRAM block (base + pointer) & 511.
+    b.start('Enhanced sprite: plane 1 alone is opaque; not without SPRITE_ENH', 'enh-sprites', 'enhspr')
+    enh_sprite_setup(b)
+    b.vfill(0x0e * 128, 0xff, 64)
+    b.vfill(0x0e * 128 + 64, 0, 64)
+    enh_regs(b, 0)
+    enh_collide(b, 0)
+    enh_regs(b, 1)
+    enh_collide(b, 3)
+    enh_regs(b, 0)
+    b.end()
+
+    # Base $120 + pointer $0e = block $12e. Clear the blocks a core would
+    # read if it dropped bit 8 ($02e) or the low byte ($10e) of the base, or
+    # ignored it ($00e).
+    b.start('Enhanced sprite: plane 2 alone, 9-bit base ($E1 bit 0 + $E8)', 'enh-sprites', 'enhspr')
+    enh_sprite_setup(b)
+    for block in (0x00e, 0x02e, 0x10e, 0x12e):
+        b.vfill(block * 128, 0, 128)
+    b.vfill(0x12e * 128 + 64, 0xff, 64)
+    enh_regs(b, 1, 0x120)
+    enh_collide(b, 3)
+    b.end()
+
+    b.start('Enhanced sprite: multicolor bit set means a legacy fetch (planes 1-2 ignored)', 'enh-sprites', 'enhspr')
+    b.write(0xd01c, 1)
+    enh_collide(b, 0)
+    b.write(0xd01c, 0)
+    enh_collide(b, 3)
+    enh_regs(b, 0)
+    b.end()
+
+    # vicii.v: while the extensions are off SPRITE_ENH is held at 0, so it
+    # must be set again after the next unlock. The bases are kept.
+    b.start('Enhanced sprite: deactivate clears SPRITE_ENH, keeps the bases', 'enh-sprites', 'enhspr')
+    enh_regs(b, 0x81, 0x15a)
+    b.write(0xd03f, 0x80)
+    b.emit('jsr unlock')
+    b.ovcheck(SPRITE_ENH, 0)
+    b.ovcheck(SPRITE_ENH_BASE0, 0x5a)
+    b.ovcheck(SPRITE_ENH_BASE_MSB, 1)
+    enh_regs(b, 0)
+    b.end()
+
+
 def visual_tests(b):
     b.emit('visual_dispatch:')
-    for index in range(1,10):
+    for index in range(1,11):
         nxt = b.label('visual_next')
-        b.emit(f'lda $e0\ncmp #{index}\nbne {nxt}\njmp visual_{index}\n{nxt}:')
+        b.emit(f'lda $e0\ncmp #{index}\nbne {nxt}')
+        if index == 10:
+            # Screen 10 needs enhanced sprites (CAP_HI bit 1).
+            b.emit(f'lda $c00b\nand #2\nbeq {nxt}')
+        b.emit(f'jmp visual_{index}\n{nxt}:')
     b.emit('jmp summary')
     modes = [0x10,0x30,0x50,0x70,0x90,0xe0,0x50,0x50]
     for index,mode in enumerate(modes,1):
@@ -545,10 +674,7 @@ def visual_tests(b):
         b.write(0xd021,0)
         b.write(0xd038,0)
         # Known, distinct, full-range RGB palette. Restore on return to summary.
-        for color in range(16):
-            rgb = ((color&3)*21,((color>>2)&3)*21,((color*3)&3)*21)
-            for channel,value in enumerate(rgb):
-                b.ovwrite(0x40+color*4+channel,value)
+        b.emit('jsr test_palette')
         b.dma(4,0,0,65535)
         if index == 1:
             # Self-contained font: character n displays n's bit pattern on
@@ -653,7 +779,50 @@ def visual_tests(b):
     b.write(0xd016,8)
     b.write(0xd011,0x1b)
     b.emit('jsr frame_wait\njsr frame_wait\njmp visual_ready')
+    # Screen 10: enhanced sprites over a blank 40-column text screen. Every
+    # sprite shows values 0-7 in 3-pixel bands (0 is transparent); sprite n
+    # has color register n, so each starts at a different extended palette.
+    # Sprites 0-3 normal size, 4-7 expanded in X and Y.
+    b.emit('visual_10:')
+    b.write(0xd015,0)
+    b.write(0xd037,0)
+    b.write(0xd038,0)
+    b.write(0xd011,0)
+    b.write(0xd020,10)
+    b.write(0xd021,0)
+    b.emit('jsr test_palette')
+    flat=[1+f%15 for f in range(32)]
+    for p in range(8):
+        b.ovwrite(0xd0+2*p,flat[p*4]|flat[p*4+1]<<4)
+        b.ovwrite(0xd1+2*p,flat[p*4+2]|flat[p*4+3]<<4)
+    b.emit('ldx #0\nenh_screen_clear:\nlda #$20\nsta $0400,x\nsta $0500,x\nsta $0600,x\nsta $0700,x\nlda #1\nsta $d800,x\nsta $d900,x\nsta $da00,x\nsta $db00,x\ninx\nbne enh_screen_clear')
+    p0,p1,p2=enh_planes()
+    plane0=b.table(p0)
+    b.emit(f'ldx #63\nenh_plane0:\nlda {plane0},x\nsta $03c0,x\ndex\nbpl enh_plane0')
+    b.upload(0x0f*128,p1+p2)
+    for n in range(8):
+        b.ovwrite(SPRITE_ENH_BASE0+n,0)
+    b.ovwrite(SPRITE_ENH_BASE_MSB,0)
+    b.ovwrite(SPRITE_ENH,0xff)
+    for n in range(8):
+        b.write(0x07f8+n,0x0f)
+        b.write(0xd027+n,n)
+        b.write(0xd000+2*n,24+16+(n&3)*64)
+        b.write(0xd001+2*n,50+(40 if n<4 else 100))
+    for reg,value in ((0xd010,0),(0xd017,0xf0),(0xd01d,0xf0),(0xd01c,0),(0xd01b,0)):
+        b.write(reg,value)
+    b.write(0xd03f,0)
+    b.emit('lda $dd00\nora #3\nsta $dd00')
+    b.write(0xd018,0x14)
+    b.write(0xd016,8)
+    b.write(0xd011,0x1b)
+    b.write(0xd015,0xff)
+    b.emit('jsr frame_wait\njsr frame_wait\njmp visual_ready')
     b.emit('visual_ready:\nnop\njmp menu_loop')
+    # Screens 1-8 and 10: known, distinct, full-range RGB palette (R, G, B
+    # at $40 + 4 * color; the fourth byte of each color is left alone).
+    rgb=b.table([v for c in range(16) for v in ((c&3)*21,((c>>2)&3)*21,((c*3)&3)*21,0)])
+    b.emit(f'test_palette:\nldy #0\ntest_palette_loop:\ntya\nand #3\ncmp #3\nbeq test_palette_skip\ntya\nclc\nadc #$40\nldx {rgb},y\njsr overlay_write\ntest_palette_skip:\niny\ncpy #64\nbne test_palette_loop\nrts')
 
 
 def disk_image(prg):
@@ -684,11 +853,11 @@ def disk_image(prg):
 def main():
     build=ROOT/'build'; build.mkdir(exist_ok=True)
     b=Bench(); b.emit('tests:')
-    memory_tests(b); math_tests(b); dma_tests(b); blitter_tests(b); coproc_tests(b); palette_tests(b); badline_tests(b); collision_tests(b); yuv_palette_tests(b)
+    memory_tests(b); math_tests(b); dma_tests(b); blitter_tests(b); coproc_tests(b); palette_tests(b); badline_tests(b); collision_tests(b); yuv_palette_tests(b); enh_sprite_tests(b)
     b.write(0xc004,1)
     b.emit('jmp summary')
     visual_tests(b)
-    rows={0:'KAWARI 1.20 VALIDATION BENCH',1:'VERSION '+BENCH_VERSION,2:'COUNTS AND IDS ARE HEXADECIMAL',5:'PASSED:',6:'FAILED:',7:'SKIPPED:',8:'STATE:',10:'FIRMWARE:',11:'CAP LO/HI:',13:'FIRST FAIL:',15:'STATE 01=COMPLETE 02=NO KAWARI',16:'      03=TIMEOUT - RESET TO RETRY',18:'SPACE: NEXT VISUAL / SUMMARY',19:'80COL,640CELL,320X16,640X4,160X16',20:'ENHANCED MC,SPRITE,RGB,YUV COLOR 1',22:'RECORD FAIL ID + PHOTO + BOARD/CORE',23:'RESET BEFORE LOADING OTHER SOFTWARE'}
+    rows={0:'KAWARI 1.20 VALIDATION BENCH',1:'VERSION '+BENCH_VERSION,2:'COUNTS AND IDS ARE HEXADECIMAL',5:'PASSED:',6:'FAILED:',7:'SKIPPED:',8:'STATE:',10:'FIRMWARE:',11:'CAP LO/HI:',13:'FIRST FAIL:',15:'STATE 01=COMPLETE 02=NO KAWARI',16:'      03=TIMEOUT - RESET TO RETRY',18:'SPACE: NEXT VISUAL / SUMMARY',19:'80COL,640CELL,320X16,640X4,160X16',20:'ENH MC,SPRITE,RGB,YUV COLOR 1,ENH SPR',22:'RECORD FAIL ID + PHOTO + BOARD/CORE',23:'RESET BEFORE LOADING OTHER SOFTWARE'}
     screen=''.join(rows.get(y,'').ljust(40) for y in range(25))
     b.data.append('summary_screen:')
     codes=bytes(ord(c)&63 if '@'<=c<='Z' else ord(c) for c in screen)
@@ -708,7 +877,7 @@ def main():
     (build/'kawari-test.prg').write_bytes(prg)
     (build/'kawari-test.d64').write_bytes(disk_image(prg))
     (build/'symbols.json').write_text(json.dumps(symbols,indent=2)+'\n')
-    manifest={'format':1,'firmware':'1.20','cases':b.cases,'prg_sha256':hashlib.sha256(prg).hexdigest(),'load':origin,'end':origin+len(code),'case_count':len(b.cases),'visuals':['80-column attributes','640 cell bitmap','320x200x16','640x200x4','160x200x16','enhanced multicolor','sprite overlay','RGB palette pattern','YUV palette change (text mode)']}
+    manifest={'format':1,'firmware':'1.20','cases':b.cases,'prg_sha256':hashlib.sha256(prg).hexdigest(),'load':origin,'end':origin+len(code),'case_count':len(b.cases),'visuals':['80-column attributes','640 cell bitmap','320x200x16','640x200x4','160x200x16','enhanced multicolor','sprite overlay','RGB palette pattern','YUV palette change (text mode)','enhanced sprites']}
     (build/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     table=['# Native case list','', 'Generated by `tools/build.py`. IDs below are hexadecimal, matching the C64 summary. Full diagnostics are in the native result buffer and VICE JSON.','', '| ID | Feature | Check | Required capability |','|---|---|---|---|']
     table += [f'| {c["id"]:02X} | {c["feature"]} | {c["name"]} | {c["gate"] or "extensions"} |' for c in b.cases]

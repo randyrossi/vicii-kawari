@@ -1,6 +1,6 @@
 # Observed VICE results
 
-Bench version 2026-12-10, 117 cases. VICE is a headless `x64sc` built from
+Bench version 2026-12-11, 122 cases. VICE is a headless `x64sc` built from
 randyrossi/vicii-kawari-vice `main` at `2c4169e` ("Fix discrepency between HDL
 and simulator behavior"), plus the headless screenshot palette refresh from
 vicii-kawari-vice PR #8. Run on Debian with `tools/run_vice.py --color rgb|yuv`.
@@ -10,24 +10,31 @@ vicii-kawari-vice PR #8. Run on Debian with `tools/run_vice.py --color rgb|yuv`.
 
 | Run | CAP LO/HI | Completed | Passed | Failed | Skipped |
 |---|---|---:|---:|---:|---:|
-| PAL PRG, rgb | `$CB/$03` | 117 | 116 | 0 | 1 (`75`) |
-| NTSC PRG, rgb | `$CB/$03` | 117 | 116 | 0 | 1 (`75`) |
-| PAL D64, rgb | `$CB/$03` | 117 | 116 | 0 | 1 (`75`) |
-| PAL PRG, yuv | `$D4/$03` | 117 | 116 | 0 | 1 (`6C`) |
-| NTSC PRG, yuv | `$D4/$03` | 117 | 116 | 0 | 1 (`6C`) |
-| PAL D64, yuv | `$D4/$03` | 117 | 116 | 0 | 1 (`6C`) |
-| PAL PRG, yuv, raw CAP_LO forced to `$33` (early 1.20 order) | `$DC/$03`, shown `OLD 33` | 117 | 117 | 0 | 0 |
+| PAL PRG, rgb | `$CB/$03` | 122 | 120 | 1 (`7A`) | 1 (`75`) |
+| NTSC PRG, rgb | `$CB/$03` | 122 | 120 | 1 (`7A`) | 1 (`75`) |
+| PAL D64, rgb | `$CB/$03` | 122 | 120 | 1 (`7A`) | 1 (`75`) |
+| PAL PRG, yuv | `$D4/$03` | 122 | 120 | 1 (`7A`) | 1 (`6C`) |
+| NTSC PRG, yuv | `$D4/$03` | 122 | 120 | 1 (`7A`) | 1 (`6C`) |
+| PAL D64, yuv | `$D4/$03` | 122 | 120 | 1 (`7A`) | 1 (`6C`) |
 
+- **`7A`, enhanced sprites after a deactivate:** in `vicii.v`, `sprite_enh_en`
+  is held at 0 while `extra_regs_activated` is 0, so after `$80` to `$D03F`
+  and a new `VIC2`, `$E0` reads 0 and the sprites are legacy until it is
+  written again (the bases are kept). VICE keeps `sprite_enh_en` and only
+  masks it while deactivated (`vicii_sprite_enh()`), so `$E0` reads back the
+  old value (`$81`) and the sprites come back enhanced.
+- **Enhanced sprites otherwise match:** `76`-`79` pass, and screen 10 matches
+  the expected colours with 0 mismatches.
+- **Early 1.20 capability order (bench 2026-12-10):** a build that forced the
+  raw CAP_LO to `$33` gave 117 pass, 0 fail, 0 skip, shown as
+  `DC 03 OLD 33`.
 - **rgb:** `6C` (RGB palette readback) passes; `75` (composite readback) skips
   because CAP_LO bit 4 is clear. **yuv:** the reverse. `run_vice.py --color`
-  accepts only the other scheme's palette case as an expected skip, so every
-  run above is accepted (exit code 0).
-- **Forced `$33`:** a test build that replaces the CAP_LO read with `$33`, the
-  value an early 1.20 Mini (MAINLH) returns. The bench recognises the reversed
-  order, uses `$DC` and runs every case.
-- **Graphics:** `check_visuals.py --color rgb` passes screens 3, 4, 5, 7 and 8
-  with 0 mismatches (packed 320/640/160 modes, sprite placement, single RGB
-  entry change) and screen 9 with colour 1 unchanged; `--color yuv` passes
+  accepts only the other scheme's palette case as an expected skip; every run
+  above exits 1 only because of `7A`.
+- **Graphics:** `check_visuals.py --color rgb` passes screens 3, 4, 5, 7, 8 and
+  10 with 0 mismatches (packed 320/640/160 modes, sprite placement, single RGB
+  entry change, enhanced sprite colours) and screen 9 with colour 1 unchanged; `--color yuv` passes
   screen 9 (every cell matches its bar, the 16 bars are distinct, colour 1
   changes). Screens 1, 2 and 6 (80 columns, cell bitmap, enhanced multicolor)
   are for review by eye; static captures cannot prove blink timing or
@@ -35,7 +42,8 @@ vicii-kawari-vice PR #8. Run on Debian with `tools/run_vice.py --color rgb|yuv`.
 
 ## Earlier VICE builds
 
-The bench found five differences from the RTL; all are fixed in `main`:
+Before enhanced sprites were added, the bench found five differences from the
+RTL; all are fixed in `main`:
 
 | Cases | Difference | Fixed by |
 |---|---|---|
