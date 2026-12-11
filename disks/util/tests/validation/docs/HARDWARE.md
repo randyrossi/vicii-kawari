@@ -10,7 +10,7 @@ SDRAM, cache and real CIA/SID integration are not represented by this VICE core.
 
 Use a fresh boot and load the bench as described in README.md. Record the PRG
 SHA-256 from `build/manifest.json`, summary photo, counts, first failure ID, and
-all eight visual photos. A VICE failure is not an expected hardware pass/fail:
+all nine visual photos. A VICE failure is not an expected hardware pass/fail:
 use the specified behavior and compare the actual failure details.
 
 ## Acceptance steps
@@ -24,9 +24,17 @@ use the specified behavior and compare the actual failure details.
 | 5 | SPACE to enhanced multicolor | Alternating groups of eight narrow/wide cells; eight distinct palettes shared by matching low 3 color bits; no stock global-color restriction |
 | 6 | SPACE to sprite screen | Solid sprite at logical display (80,50), 24x21 legacy pixels; pattern visible around it; no speckled or partial sprite |
 | 7 | SPACE to changed palette | Every color-1 bar/ruler sample is white; other 15 colors unchanged |
-| 8 | SPACE back to summary | Starting RGB/extended palettes restored; counts unchanged |
-| 9 | Reset/reload, repeat 10 times | Identical logical results; no intermittent port/cache/IRQ faults |
-| 10 | PAL/NTSC and motherboard repeats | Record each combination separately; do not infer NTSC hardware behavior from emulator PAL/NTSC runs |
+| 8 | SPACE to composite screen (brown border; bar 9 is the same brown) | 40-column text, 16 solid bars in the board's start-up colors. With CAP_LO bit 4 (composite configurable), the color-1 bar (second from the left, after black) is no longer white but a mid-level saturated color, and nothing else changes; the picture keeps sync. Without bit 4 it stays white. Not meaningful on RGB/DVI output |
+| 9 | SPACE back to summary | Starting RGB/extended/composite palettes restored; counts unchanged |
+| 10 | Reset/reload, repeat 10 times | Identical logical results; no intermittent port/cache/IRQ faults |
+| 11 | PAL/NTSC and motherboard repeats | Record each combination separately; do not infer NTSC hardware behavior from emulator PAL/NTSC runs |
+
+**Boards without hires** (CAP_LO bit 7 clear, e.g. a composite-only board that
+reports `$33/$01`): the 67 hires cases and the RGB-palette case `6C` are
+expected skips, and screens 1-8 are not shown. The first SPACE goes straight to
+screen 9 and the next one returns to the summary. Case `75` (composite
+luma/phase/amplitude readback) runs on such a board, so its expected summary is
+SKIPPED `44` (68). A board with neither CAP_LO bit 3 nor bit 4 skips `6C` and `75`.
 
 Use `FEATURES.md` for the remaining output, persistence, locks, cursor, collision
 edge cases and long-term system compatibility procedures. Mark **NOT RUN** until

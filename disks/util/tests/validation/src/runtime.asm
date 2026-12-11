@@ -69,7 +69,29 @@ clear_results:
     sta $c009
     lda #$87
     jsr overlay_read
+    sta $c010
     sta $c00a
+    ; The first 1.20 build (flashed before 10 Dec 2026) returns CAP_LO bit
+    ; reversed and never sets the configurable-luma bit. Bit 5 is unused
+    ; (always 0) in the correct order but is "composite" when reversed, so a
+    ; set bit 5 means the early order: reverse it back and set config luma,
+    ; which every official 1.20 build has. $C010 keeps the raw byte and
+    ; $C011 is 1 when it was corrected.
+    and #$20
+    beq cap_order_ok
+    ldy #8
+    lda $c010
+cap_reverse:
+    lsr
+    rol $c00a
+    dey
+    bne cap_reverse
+    lda $c00a
+    ora #$10
+    sta $c00a
+    lda #1
+    sta $c011
+cap_order_ok:
     lda #$88
     jsr overlay_read
     sta $c00b
@@ -106,6 +128,21 @@ save_extended:
     inx
     cpx #16
     bne save_extended
+    ; Composite luma/phase/amplitude $A0-$CF, only where configurable.
+    lda $c00a
+    and #$10
+    beq no_save_yuv
+    ldx #0
+save_yuv:
+    txa
+    clc
+    adc #$a0
+    jsr overlay_read
+    sta $ce50,x
+    inx
+    cpx #48
+    bne save_yuv
+no_save_yuv:
     ; Stop the optional CPU before writing the complete VRAM address space.
     lda $c00b
     and #1
@@ -141,6 +178,45 @@ overlay_read:
     lda #$20
     sta $d03f
     lda $d03b
+    rts
+; Write back the start-up RGB, enhanced-multicolor and composite palettes.
+restore_palettes:
+    ldy #0
+restore_palette:
+    tya
+    clc
+    adc #$40
+    ldx $ce00,y
+    jsr overlay_write
+    iny
+    cpy #64
+    bne restore_palette
+    ldy #0
+restore_extended:
+    tya
+    clc
+    adc #$d0
+    ldx $ce40,y
+    jsr overlay_write
+    iny
+    cpy #16
+    bne restore_extended
+; Write back the start-up luma/phase/amplitude values (CAP_LO bit 4 only).
+restore_yuv:
+    lda $c00a
+    and #$10
+    beq restore_yuv_done
+    ldy #0
+restore_yuv_loop:
+    tya
+    clc
+    adc #$a0
+    ldx $ce50,y
+    jsr overlay_write
+    iny
+    cpy #48
+    bne restore_yuv_loop
+restore_yuv_done:
     rts
 overlay_write:
     sta $d039
@@ -301,26 +377,7 @@ summary:
     beq summary_no_restore
     cmp #3
     beq summary_no_restore
-    ldy #0
-restore_palette:
-    tya
-    clc
-    adc #$40
-    ldx $ce00,y
-    jsr overlay_write
-    iny
-    cpy #64
-    bne restore_palette
-    ldy #0
-restore_extended:
-    tya
-    clc
-    adc #$d0
-    ldx $ce40,y
-    jsr overlay_write
-    iny
-    cpy #16
-    bne restore_extended
+    jsr restore_palettes
 summary_no_restore:
     lda #0
     sta $d01a
@@ -392,6 +449,20 @@ summary_copy:
     ldx #<($0400+11*40+15)
     ldy #>($0400+11*40+15)
     jsr screen_hex
+    ; Early 1.20 CAP order: show "OLD" and the raw CAP_LO byte.
+    lda $c011
+    beq summary_cap_done
+    lda #$0f
+    sta $0400+11*40+19
+    lda #$0c
+    sta $0400+11*40+20
+    lda #$04
+    sta $0400+11*40+21
+    lda $c010
+    ldx #<($0400+11*40+23)
+    ldy #>($0400+11*40+23)
+    jsr screen_hex
+summary_cap_done:
     ; Put the first failure ID in the summary for a hardware report.
     ldx #0
 summary_find_fail:
@@ -484,7 +555,7 @@ space_release:
     beq space_release
     inc $e0
     lda $e0
-    cmp #9
+    cmp #10
     bcc dispatch_visual
     jmp summary
 dispatch_visual:
@@ -493,6 +564,16 @@ dispatch_visual:
     beq visual_allowed
     jmp menu_loop
 visual_allowed:
+    ; Screens 1-8 need hires (CAP_LO bit 7). Without it, go straight to
+    ; screen 9, which uses only standard VIC-II text mode.
+    lda $c00a
+    bmi visual_go
+    lda $e0
+    cmp #9
+    bcs visual_go
+    lda #9
+    sta $e0
+visual_go:
     jmp visual_dispatch
 screen_hex:
     stx $eb

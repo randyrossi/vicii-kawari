@@ -7,6 +7,28 @@ from assemble import assemble
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# Capability gates: saved CAP_LO ($C00A) / CAP_HI ($C00B) and the bit mask.
+# Bits are CAP_*_BIT in the Kawari hdl/common.vh (0-based; REGISTERS.md
+# numbers them from 1).
+GATES = {
+    'hires': (0xc00a, 0x80),   # CAP_LO bit 7 CAP_HIRES_BIT
+    'rgb': (0xc00a, 0x08),     # CAP_LO bit 3 CAP_CONFIG_RGB_BIT
+    'luma': (0xc00a, 0x10),    # CAP_LO bit 4 CAP_CONFIG_LUMA_BIT (luma/phase/amplitude)
+    'coproc': (0xc00b, 0x01),  # CAP_HI bit 0 CAP_COPROC_BIT
+}
+
+# Composite luma/phase/amplitude readback patterns, two passes so a register
+# stuck at its power-up value cannot pass by coincidence. Lumas stay at or
+# above the documented blanking level 8; amplitudes stay in 1-15.
+YUV_PATTERNS = [
+    [8 + (c * 11 + 5) % 56 for c in range(16)] + [(c * 37 + 91) & 255 for c in range(16)] + [1 + (c * 5 + 2) % 15 for c in range(16)],
+    [63 - (c * 11 + 5) % 56 for c in range(16)] + [(c * 37 + 91) & 255 ^ 0xff for c in range(16)] + [1 + (c * 5 + 9) % 15 for c in range(16)],
+]
+
+
+# Shown on the summary screen; change it for every published build.
+BENCH_VERSION = '2026-12-10'
+
 
 class Bench:
     def __init__(self):
@@ -43,7 +65,7 @@ class Bench:
         self.emit(f'; CASE {case_id}: {name}\ncase_{case_id}:\nlda #{case_id}\njsr begin_case')
         self.endlabel = self.label('endcase')
         if gate:
-            address, mask = {'hires': (0xc00a, 128), 'coproc': (0xc00b, 1), 'rgb':(0xc00a,8)}[gate]
+            address, mask = GATES[gate]
             run = self.label('supported')
             self.emit(f'lda ${address:04x}\nand #{mask}\nbne {run}\nlda #3\nsta $f0\njmp {self.endlabel}\n{run}:')
 
@@ -424,6 +446,23 @@ def palette_tests(b):
     b.end()
 
 
+def yuv_palette_tests(b):
+    # Last case, so the IDs of the original 116 cases stay unchanged.
+    b.start('Composite luma/phase/amplitude 48 registers read back independently, then restored', 'yuv-palette', 'luma')
+    for n,pattern in enumerate(YUV_PATTERNS):
+        table=b.table(pattern)
+        b.emit(f'ldy #0\nyuv_write_{n}:\ntya\nclc\nadc #$a0\nldx {table},y\njsr overlay_write\niny\ncpy #48\nbne yuv_write_{n}')
+        # $F2/3 = register, $F4 = pattern pass.
+        b.write(0xf3,0)
+        b.write(0xf4,n)
+        b.emit(f'ldy #0\nyuv_check_{n}:\nlda {table},y\nsta $f1\ntya\nclc\nadc #$a0\nsta $f2\njsr overlay_read\njsr expect\niny\ncpy #48\nbne yuv_check_{n}')
+    # Values saved at start-up ($CE50-$CE7F); also restored by the summary.
+    b.emit('jsr restore_yuv')
+    b.write(0xf4,2)
+    b.emit('ldy #0\nyuv_restored:\nlda $ce50,y\nsta $f1\ntya\nclc\nadc #$a0\nsta $f2\njsr overlay_read\njsr expect\niny\ncpy #48\nbne yuv_restored')
+    b.end()
+
+
 def badline_tests(b):
     b.start('Hires badline suppression increases available 6510 loop iterations', 'badlines', 'hires')
     b.write(0xd011,0x1b)
@@ -491,7 +530,7 @@ def collision_tests(b):
 
 def visual_tests(b):
     b.emit('visual_dispatch:')
-    for index in range(1,9):
+    for index in range(1,10):
         nxt = b.label('visual_next')
         b.emit(f'lda $e0\ncmp #{index}\nbne {nxt}\njmp visual_{index}\n{nxt}:')
     b.emit('jmp summary')
@@ -582,6 +621,37 @@ def visual_tests(b):
         if index!=6:
             b.write(0xd016,8)
         b.emit('jsr frame_wait\njsr frame_wait\njmp visual_ready')
+    # Screen 9: composite palette change in standard 40-column text mode, so
+    # boards without hires (CAP_LO bit 7) can show it too. 16 bars of reverse
+    # spaces in colors 0-15; color 1 then gets luma 48, phase $50 (about 113
+    # degrees) and amplitude 12, turning white into a mid-level saturated
+    # color everywhere. Needs CAP_LO bit 4; otherwise the bars stay unchanged.
+    b.emit('visual_9:')
+    b.write(0xd015,0)
+    b.write(0xd037,0)
+    b.write(0xd038,0)
+    b.write(0xd011,0)
+    b.write(0xd020,9)
+    b.write(0xd021,0)
+    # Start from the board's start-up palettes, not screen 8's test palette.
+    b.emit('jsr restore_palettes')
+    bars=b.table([x*16//40 for x in range(40)])
+    b.write(0xed,0)
+    b.write(0xee,0xd8)
+    b.write(0xeb,0)
+    b.write(0xec,0x04)
+    b.emit(f'ldx #25\nyuv_bar_row:\nldy #39\nyuv_bar_col:\nlda {bars},y\nsta ($ed),y\nlda #$a0\nsta ($eb),y\ndey\nbpl yuv_bar_col\nclc\nlda $ed\nadc #40\nsta $ed\nsta $eb\nbcc yuv_bar_next\ninc $ee\ninc $ec\nyuv_bar_next:\ndex\nbne yuv_bar_row')
+    b.emit('lda $c00a\nand #$10\nbeq yuv_screen_fixed')
+    b.ovwrite(0xa1,48)
+    b.ovwrite(0xb1,0x50)
+    b.ovwrite(0xc1,12)
+    b.emit('yuv_screen_fixed:')
+    b.write(0xd03f,0)
+    b.emit('lda $dd00\nora #3\nsta $dd00')
+    b.write(0xd018,0x14)
+    b.write(0xd016,8)
+    b.write(0xd011,0x1b)
+    b.emit('jsr frame_wait\njsr frame_wait\njmp visual_ready')
     b.emit('visual_ready:\nnop\njmp menu_loop')
 
 
@@ -613,11 +683,11 @@ def disk_image(prg):
 def main():
     build=ROOT/'build'; build.mkdir(exist_ok=True)
     b=Bench(); b.emit('tests:')
-    memory_tests(b); math_tests(b); dma_tests(b); blitter_tests(b); coproc_tests(b); palette_tests(b); badline_tests(b); collision_tests(b)
+    memory_tests(b); math_tests(b); dma_tests(b); blitter_tests(b); coproc_tests(b); palette_tests(b); badline_tests(b); collision_tests(b); yuv_palette_tests(b)
     b.write(0xc004,1)
     b.emit('jmp summary')
     visual_tests(b)
-    rows={0:'KAWARI 1.20 VALIDATION BENCH',2:'COUNTS AND IDS ARE HEXADECIMAL',5:'PASSED:',6:'FAILED:',7:'SKIPPED:',8:'STATE:',10:'FIRMWARE:',11:'CAP LO/HI:',13:'FIRST FAIL:',15:'STATE 01=COMPLETE 02=NO KAWARI',16:'      03=TIMEOUT - RESET TO RETRY',18:'SPACE: NEXT VISUAL / SUMMARY',19:'80COL,640CELL,320X16,640X4,160X16',20:'ENHANCED MC,SPRITE,RGB PATTERN',22:'RECORD FAIL ID + PHOTO + BOARD/CORE',23:'RESET BEFORE LOADING OTHER SOFTWARE'}
+    rows={0:'KAWARI 1.20 VALIDATION BENCH',1:'VERSION '+BENCH_VERSION,2:'COUNTS AND IDS ARE HEXADECIMAL',5:'PASSED:',6:'FAILED:',7:'SKIPPED:',8:'STATE:',10:'FIRMWARE:',11:'CAP LO/HI:',13:'FIRST FAIL:',15:'STATE 01=COMPLETE 02=NO KAWARI',16:'      03=TIMEOUT - RESET TO RETRY',18:'SPACE: NEXT VISUAL / SUMMARY',19:'80COL,640CELL,320X16,640X4,160X16',20:'ENHANCED MC,SPRITE,RGB,YUV COLOR 1',22:'RECORD FAIL ID + PHOTO + BOARD/CORE',23:'RESET BEFORE LOADING OTHER SOFTWARE'}
     screen=''.join(rows.get(y,'').ljust(40) for y in range(25))
     b.data.append('summary_screen:')
     codes=bytes(ord(c)&63 if '@'<=c<='Z' else ord(c) for c in screen)
@@ -637,7 +707,7 @@ def main():
     (build/'kawari-test.prg').write_bytes(prg)
     (build/'kawari-test.d64').write_bytes(disk_image(prg))
     (build/'symbols.json').write_text(json.dumps(symbols,indent=2)+'\n')
-    manifest={'format':1,'firmware':'1.20','cases':b.cases,'prg_sha256':hashlib.sha256(prg).hexdigest(),'load':origin,'end':origin+len(code),'case_count':len(b.cases),'visuals':['80-column attributes','640 cell bitmap','320x200x16','640x200x4','160x200x16','enhanced multicolor','sprite overlay','RGB palette pattern']}
+    manifest={'format':1,'firmware':'1.20','cases':b.cases,'prg_sha256':hashlib.sha256(prg).hexdigest(),'load':origin,'end':origin+len(code),'case_count':len(b.cases),'visuals':['80-column attributes','640 cell bitmap','320x200x16','640x200x4','160x200x16','enhanced multicolor','sprite overlay','RGB palette pattern','YUV palette change (text mode)']}
     (build/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     table=['# Native case list','', 'Generated by `tools/build.py`. IDs below are hexadecimal, matching the C64 summary. Full diagnostics are in the native result buffer and VICE JSON.','', '| ID | Feature | Check | Required capability |','|---|---|---|---|']
     table += [f'| {c["id"]:02X} | {c["feature"]} | {c["name"]} | {c["gate"] or "extensions"} |' for c in b.cases]

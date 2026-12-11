@@ -1,7 +1,7 @@
 # Kawari 1.20 validation bench
 
-One native C64 program that checks the Kawari 1.20 extended features: 116
-automated cases with exact expected values, plus eight graphics screens to
+One native C64 program that checks the Kawari 1.20 extended features: 117
+automated cases with exact expected values, plus nine graphics screens to
 check by eye. It is meant as a regression suite: run it on a board (or in the
 Kawari VICE fork) before and after a firmware change and compare the results.
 
@@ -10,13 +10,18 @@ activation, the VRAM ports (increment, decrement, wrap, index addition), the
 overlay registers, all 64 KB of VRAM, the UMUL/UDIV/SMUL/SDIV maths unit, VRAM
 fill and copy, DRAM/VRAM DMA in all four CIA banks, the 2bpp and 4bpp blitter
 (every raster operation, transparency and sub-byte alignment), RGB and
-extended palettes, hires sprite collisions and the optional 6502
+extended palettes, the composite luma/phase/amplitude registers, hires sprite
+collisions and the optional 6502
 co-processor. Every case and its ID is in [docs/CASES.md](docs/CASES.md);
 [docs/FEATURES.md](docs/FEATURES.md) lists every 1.20 feature and how it is
 (or should be) verified.
 
 Cases that need a feature the board doesn't report in its capability bytes
-(hires modes, RGB palette, co-processor) are skipped, not failed.
+(hires modes, RGB palette, configurable luma, co-processor) are skipped, not
+failed.
+
+The summary screen shows the bench version (`VERSION 2026-12-10`); it is set
+by `BENCH_VERSION` in `tools/build.py`.
 
 ## Running it
 
@@ -49,8 +54,14 @@ Press SPACE to step through the graphics screens:
 6. Enhanced multicolor: eight palettes, interleaved narrow and wide cells.
 7. A solid 24x21 sprite over the packed 320-mode pattern.
 8. RGB palette change: colour 1 changes from violet to white everywhere.
+9. Composite palette change (standard 40-column text, brown border): 16 bars
+   in the start-up colours; colour 1 gets new luma, phase and amplitude and
+   turns from white to a saturated colour, if CAP_LO bit 4 (configurable
+   luma) is set.
 
-The next SPACE restores the summary and the starting palettes. The bench never
+Without hires (CAP_LO bit 7), screens 1-8 are skipped and SPACE goes straight
+to screen 9. The next SPACE restores the summary and the starting
+RGB/extended/composite palettes. The bench never
 unlocks SPI, writes flash, saves to EEPROM, or changes the video standard or
 output sync. [docs/HARDWARE.md](docs/HARDWARE.md) is a run sheet for hardware
 testing, including how to read back every failure record.
@@ -70,6 +81,18 @@ first, which clears the counter, then `VIC2`) and runs every other case, so a
 board with this bug otherwise gets a full result. The bench also unlocks that
 way at start-up, so it works after another program has switched the
 extensions off.
+
+## Early 1.20 builds: capability byte order
+
+The first 1.20 images (flashed before 10 Dec 2026) return CAP_LO bit-reversed,
+and never set the configurable-luma bit (`CONFIGURABLE_LUMA` vs
+`CONFIGURABLE_LUMAS`); `014f9d2` and `f2fabf5` fix this. In the correct order
+bit 5 is unused and always 0, but in the reversed order it is "composite", so
+when bit 5 is set the bench reverses the byte, sets bit 4 (every official 1.20
+build has configurable luma) and gates on that. The summary then shows the
+corrected byte followed by `OLD` and the raw byte, for example
+`DC 01 OLD 33` on a Mini (MAINLH). Without this a Mini on the early build
+skipped every hires, blitter and composite case.
 
 ## Building
 
@@ -101,10 +124,23 @@ python3 tools/run_vice.py --vice <vice>/src/x64sc --data <vice>/data --media d64
 python3 tools/check_visuals.py build/vice-pal-prg
 ```
 
-It exits 1 unless every case passed. VICE currently fails 12 cases; they are
+With a VICE that has `-VICIIkawaricolor` (vicii-kawari-vice `main` since
+`691bec1`), `--color rgb|yuv` passes it, writes to
+`build/vice-<standard>-<media>-<color>` and accepts only the other scheme's
+palette case (`6C` or `75`) as a skip:
+
+```sh
+for c in rgb yuv; do
+  python3 tools/run_vice.py --vice <vice>/src/x64sc --data <vice>/data --color $c --visuals
+  python3 tools/check_visuals.py build/vice-pal-prg-$c --color $c
+done
+```
+
+It exits 1 unless every case passed. Current VICE fails 7 cases; they are
 emulator differences, explained in [docs/VICE-RESULTS.md](docs/VICE-RESULTS.md).
 `check_visuals.py` compares the 320/640/160 packed modes, the sprite and the
-palette change pixel by pixel against the programmed pattern.
+palette changes pixel by pixel against the programmed pattern. Screenshots
+need the headless palette refresh (vicii-kawari-vice PR #8).
 
 ## Result buffer
 
@@ -119,6 +155,7 @@ palette change pixel by pixel against the programmed pattern.
 | 10 / 11 | Capabilities low / high |
 | 12 / 13 | Overlay chip model / initial `$D034` read |
 | 14 / 15 | Current case ID / completed record count |
+| 16 / 17 | Raw CAP_LO as read / 1 if it was in the early 1.20 order and corrected |
 | 32 onward | Eight bytes per case, in manifest order |
 
 Each record is: ID, status, expected byte, actual byte, address (LE), sub-index
@@ -132,6 +169,6 @@ index.
 
 | Target | Result |
 |---|---|
-| Kawari VICE fork (PAL, NTSC, D64) | 104 pass, 12 fail (emulator differences, see VICE-RESULTS) |
-| Kawari 1.20 core on a Turbo Chameleon 64 | 116/116 (its activation counter is fixed) |
+| Kawari VICE `main` (PAL, NTSC, D64; rgb and yuv) | 109 pass, 7 fail (emulator differences, see VICE-RESULTS), 1 skip |
+| Kawari 1.20 core on a Turbo Chameleon 64 | all 116 cases of the 2026-12-08 version pass (its activation counter is fixed); this version not yet run there |
 | Real Kawari boards, 1.20 | case 02 fails as above; full runs with this version pending |

@@ -28,8 +28,11 @@ def main():
     p.add_argument('--visuals',action='store_true')
     p.add_argument('--media',choices=['prg','d64'],default='prg')
     p.add_argument('--output',help='Separate output directory for this run')
+    p.add_argument('--color',choices=['rgb','yuv'],help='Pass -VICIIkawaricolor (needs a VICE with the option). '
+                   'The other scheme\'s configurable-palette case is then an expected skip.')
     args=p.parse_args()
-    build=Path(args.build).resolve(); out=Path(args.output).resolve() if args.output else build/('vice-'+args.standard+'-'+args.media)
+    suffix='-'+args.color if args.color else ''
+    build=Path(args.build).resolve(); out=Path(args.output).resolve() if args.output else build/('vice-'+args.standard+'-'+args.media+suffix)
     out.mkdir(parents=True,exist_ok=True)
     symbols=json.loads((build/'symbols.json').read_text()); manifest=json.loads((build/'manifest.json').read_text())
     prg=build/'kawari-test.prg'
@@ -43,22 +46,28 @@ def main():
     if args.media=='prg': commands += [f'load "{prg.as_posix()}" 0','g $0810']
     else: commands += ['x']
     commands += [f'bsave "{dump.as_posix()}" 0 $c000 $c7ff',f'screenshot "{(out/"summary.png").as_posix()}" 2','delete 1']
+    visuals=len(manifest['visuals'])
     if args.visuals:
         commands += [f'break ${symbols["visual_ready"]:04x}']
-        for index in range(1,9):
+        for index in range(1,visuals+1):
             commands += [f'> $02f0 ${index:02x}','x',f'screenshot "{(out/f"visual-{index:02}.png").as_posix()}" 2']
     commands += ['quit']
     monitor=out/'run.mon'; monitor.write_text('\n'.join(commands)+'\n')
     cmd=[str(Path(args.vice).resolve()),'-default','-'+args.standard,'-warp','+sound','-directory',str(Path(args.data).resolve()),'-VICIIfilter','0','-VICIIsaturation','1000','-VICIIcontrast','1000','-VICIIbrightness','1000','-VICIIgamma','2800','-VICIItint','1000','-moncommands',str(monitor),'-initbreak','ready' if args.media=='prg' else 'reset','-limitcycles','250000000']
+    if args.color: cmd += ['-VICIIkawaricolor',args.color]
     if args.media=='d64': cmd += ['-autostart',str(build/'kawari-test.d64')]
+    # Each color scheme reports only its own configurable-palette capability.
+    expected_skips={'rgb':{'luma'},'yuv':{'rgb'}}.get(args.color,set())
     log=out/'vice.log'
     try:
         with log.open('w') as f:
             proc=subprocess.run(cmd,stdout=f,stderr=subprocess.STDOUT,timeout=240)
         result=decode(dump.read_bytes(),manifest)
-        result.update(exit_code=proc.returncode,command=cmd,prg_sha256=sha,standard=args.standard,media=args.media)
-        result['captures_complete']=(out/'summary.png').is_file() and (not args.visuals or all((out/f'visual-{i:02}.png').is_file() for i in range(1,9)))
-        result['accepted']=proc.returncode==0 and result['complete'] and result['failed']==0 and result['skipped']==0 and result['captures_complete']
+        result.update(exit_code=proc.returncode,command=cmd,prg_sha256=sha,standard=args.standard,media=args.media,color=args.color or 'default')
+        result['captures_complete']=(out/'summary.png').is_file() and (not args.visuals or all((out/f'visual-{i:02}.png').is_file() for i in range(1,visuals+1)))
+        unexpected=[c['id'] for c in result['cases'] if c['status']=='SKIP' and c['gate'] not in expected_skips]
+        result['expected_skips']=result['skipped']-len(unexpected)
+        result['accepted']=proc.returncode==0 and result['complete'] and result['failed']==0 and not unexpected and result['captures_complete']
         # Capture the actual installed checkout and local source modifications.
         tree=Path(args.vice).resolve().parents[1]
         for key,gitargs in [('vice_commit',['rev-parse','HEAD']),('vice_tracked_diff',['diff','--stat']),('vice_remotes',['remote','-v'])]:

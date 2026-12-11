@@ -11,10 +11,53 @@ from pathlib import Path
 from PIL import Image
 
 
+def composite_check(folder,color):
+    """Screen 9: 40-column text, 16 bars of reverse spaces, column x has color
+    x*16//40, so color 1 fills columns 3-4. Every 8x8 cell must be one solid
+    color, matching its bar. In yuv mode color 1 was given luma 48, phase $50,
+    amplitude 12, so it must be chromatic and unlike the start-up white seen
+    on the summary text. In rgb mode the composite registers are not configurable
+    and the start-up palette shows, so color 1 must stay neutral white."""
+    im=Image.open(folder/'visual-09.png').convert('RGB')
+    summary=Image.open(folder/'summary.png').convert('RGB')
+    # Text area starts at the same display window origin, 2 samples/pixel.
+    def cell(col,row,dx=4,dy=4): return im.getpixel((32+2*(col*8+dx),35+row*8+dy))
+    bars=[cell(col,12) for col in range(40)]
+    expected_index=[x*16//40 for x in range(40)]
+    colors={}
+    uniform=True
+    for row in range(25):
+        for col in range(40):
+            for dx,dy in [(0,0),(7,7),(3,5)]:
+                if cell(col,row,dx,dy)!=bars[col]: uniform=False
+    consistent=True
+    for col,i in enumerate(expected_index):
+        if colors.setdefault(i,bars[col])!=bars[col]: consistent=False
+    distinct=len(set(colors.values()))==16
+    # Summary text is color 1 with the start-up palette; find a lit pixel.
+    white=max((summary.getpixel((x,y)) for x in range(32,672,2) for y in range(35,43)),key=sum)
+    c1=colors[1]; spread=max(c1)-min(c1)
+    if color=='yuv':
+        changed=spread>=24 and c1!=white
+    else:
+        changed=c1==white and spread<=4
+    return {'bars':[list(colors[i]) for i in range(16)],'startup_color1':list(white),'color1':list(c1),'color1_chroma_spread':spread,
+            'cells_uniform':uniform,'bars_consistent':consistent,'sixteen_distinct':distinct,'color1_as_expected':changed,
+            'passed':uniform and consistent and distinct and changed}
+
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument('directory',type=Path)
+    p.add_argument('--color',choices=['rgb','yuv'],default='rgb',help='-VICIIkawaricolor used for the run (default rgb)')
     args=p.parse_args(); folder=args.directory
+    yuv=composite_check(folder,args.color)
+    if args.color=='yuv':
+        # RGB palette writes are not displayed in YUV mode; only screen 9 applies.
+        result={'color':'yuv','yuv_screen':yuv,'passed':yuv['passed'],'note':'RGB pixel oracles (screens 3-5, 7, 8) apply to the rgb run only.'}
+        (folder/'visual-results.json').write_text(json.dumps(result,indent=2)+'\n')
+        print(json.dumps(result,indent=2))
+        return 0 if result['passed'] else 1
     reference=Image.open(folder/'visual-03.png').convert('RGB')
     if reference.size!=(704,272): raise ValueError('Expected 704x272 PAL headless captures')
     palette=[reference.getpixel((33+i*40+20,100)) for i in range(16)]
@@ -40,7 +83,7 @@ def main():
                     if len(errors)<8: errors.append({'x':ox,'y':y,'expected':expected,'actual':actual})
         results.append({'visual':index,'active_pixels_checked':128000,'mismatches':count,'first_mismatches':errors,'passed':count==0})
     native=json.loads((folder/'results.json').read_text())
-    result={'prg_sha256':native['prg_sha256'],'palette_matches_requested_rgb':palette_ok,'palette':palette,'geometry':{'origin':[32,35],'size':[640,200],'phase_320':1},'checks':results,'passed':palette_ok and all(r['passed'] for r in results),'manual_visuals':[1,2,6],'note':'Text attributes, 640 cell bitmap and enhanced multicolor require separate visual review; capture existence alone is not a pass.'}
+    result={'prg_sha256':native['prg_sha256'],'color':'rgb','palette_matches_requested_rgb':palette_ok,'palette':palette,'geometry':{'origin':[32,35],'size':[640,200],'phase_320':1},'checks':results,'yuv_screen':yuv,'passed':palette_ok and all(r['passed'] for r in results) and yuv['passed'],'manual_visuals':[1,2,6],'note':'Text attributes, 640 cell bitmap and enhanced multicolor require separate visual review; capture existence alone is not a pass.'}
     (folder/'visual-results.json').write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps({'passed':result['passed'],'palette_matches_requested_rgb':palette_ok,'checks':[{'visual':r['visual'],'mismatches':r['mismatches'],'first_mismatches':r['first_mismatches']} for r in results]},indent=2))
     return 0 if result['passed'] else 1
