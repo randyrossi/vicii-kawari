@@ -136,8 +136,10 @@ for c in rgb yuv; do
 done
 ```
 
-It exits 1 unless every case passed. Current VICE fails 7 cases; they are
-emulator differences, explained in [docs/VICE-RESULTS.md](docs/VICE-RESULTS.md).
+It exits 1 unless every case passed (with `--color`, the other scheme's
+palette case may skip). VICE `main` from `2c4169e` passes every case; older
+builds and the differences they had are listed in
+[docs/VICE-RESULTS.md](docs/VICE-RESULTS.md).
 `check_visuals.py` compares the 320/640/160 packed modes, the sprite and the
 palette changes pixel by pixel against the programmed pattern. Screenshots
 need the headless palette refresh (vicii-kawari-vice PR #8).
@@ -169,6 +171,6 @@ index.
 
 | Target | Result |
 |---|---|
-| Kawari VICE `main` (PAL, NTSC, D64; rgb and yuv) | 109 pass, 7 fail (emulator differences, see VICE-RESULTS), 1 skip |
+| Kawari VICE `main` at `2c4169e` (PAL, NTSC, D64; rgb and yuv) | 116 pass, 0 fail, 1 skip (the other colour scheme's palette case) |
 | Kawari 1.20 core on a Turbo Chameleon 64 | all 116 cases of the 2026-12-08 version pass (its activation counter is fixed); this version not yet run there |
 | Real Kawari boards, 1.20 | case 02 fails as above; full runs with this version pending |
