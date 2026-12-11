@@ -153,7 +153,7 @@ no_save_yuv:
 no_cpu_start:
     jmp tests
 
-; Kawari 1.20 firmware leaves its "VIC2" counter at 3 after an unlock, so a
+; The first Kawari 1.20 build leaves its "VIC2" counter at 3 after an unlock, so a
 ; second unlock (after $80 deactivates) fails. Any other byte written to
 ; $D03F first clears the counter, so this unlock works on every firmware.
 unlock:

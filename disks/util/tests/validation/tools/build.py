@@ -136,9 +136,10 @@ def memory_tests(b):
     b.check(0xc008, 1)
     b.check(0xc009, 20)
     b.end()
-    # Fails on Kawari 1.20 firmware: the plain "VIC2" does not unlock again
+    # Fails on the first 1.20 build (fixed in the re-released 1.20, upstream
+    # PR #49): the plain "VIC2" does not unlock again
     # after a deactivate. The bench then unlocks the safe way and goes on.
-    b.start('Deactivate, ignore writes, and unlock VIC2 again (fails on 1.20 firmware)', 'activation')
+    b.start('Deactivate, ignore writes, and unlock VIC2 again (fails on the first 1.20 build)', 'activation')
     b.ptr(0x4321)
     b.write(0xd03b, 0x5a)
     b.write(0xd03f, 128)

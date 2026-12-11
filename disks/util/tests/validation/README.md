@@ -66,25 +66,22 @@ unlocks SPI, writes flash, saves to EEPROM, or changes the video standard or
 output sync. [docs/HARDWARE.md](docs/HARDWARE.md) is a run sheet for hardware
 testing, including how to read back every failure record.
 
-## Known result on 1.20 firmware: case 02
+## Early 1.20 builds
 
-Case 02 switches the extensions off (`$80` to `$D03F`), checks that a port
-write is ignored, then unlocks again with a plain `VIC2`. On 1.20 hardware that
-second unlock fails, so case 02 fails. In `hdl/registers_common.vi` the "2"
-branch sets `extra_regs_activated` but leaves `extra_regs_activation_ctr` at 3,
-and "V" only advances the counter from 0. After a deactivate, "V" does nothing
-and "I" then resets the counter, so the sequence never completes. The fix is
-to clear the counter on "2" (and let "V" set it to 1 from any state).
+The first 1.20 images (flashed before 10 Dec 2026) have two problems the
+bench works around, both fixed in the re-released 1.20.
 
-After case 02 the bench unlocks the robust way (any other byte to `$D03F`
-first, which clears the counter, then `VIC2`) and runs every other case, so a
-board with this bug otherwise gets a full result. The bench also unlocks that
-way at start-up, so it works after another program has switched the
-extensions off.
+**Case 02 fails.** Case 02 switches the extensions off (`$80` to `$D03F`),
+checks that a port write is ignored, then unlocks again with a plain `VIC2`.
+On the first 1.20 build the "2" left `extra_regs_activation_ctr` at 3 and "V"
+only advanced the counter from 0, so after a deactivate the second unlock
+never completed (fixed by #49 and `407ea64`). After case 02 the bench unlocks
+the robust way (any other byte to `$D03F` first, which clears the counter,
+then `VIC2`) and runs every other case, so a board with this bug otherwise
+gets a full result. The bench also unlocks that way at start-up, so it works
+after another program has switched the extensions off.
 
-## Early 1.20 builds: capability byte order
-
-The first 1.20 images (flashed before 10 Dec 2026) return CAP_LO bit-reversed,
+**Capability byte order.** The first 1.20 images return CAP_LO bit-reversed,
 and never set the configurable-luma bit (`CONFIGURABLE_LUMA` vs
 `CONFIGURABLE_LUMAS`); `014f9d2` and `f2fabf5` fix this. In the correct order
 bit 5 is unused and always 0, but in the reversed order it is "composite", so
@@ -173,4 +170,5 @@ index.
 |---|---|
 | Kawari VICE `main` at `2c4169e` (PAL, NTSC, D64; rgb and yuv) | 116 pass, 0 fail, 1 skip (the other colour scheme's palette case) |
 | Kawari 1.20 core on a Turbo Chameleon 64 | all 116 cases of the 2026-12-08 version pass (its activation counter is fixed); this version not yet run there |
-| Real Kawari boards, 1.20 | case 02 fails as above; full runs with this version pending |
+| Real Kawari boards, first 1.20 build | case 02 fails as above (MAINLH, and a board reporting `$DE/$01`) |
+| Real Kawari boards, re-released 1.20 | full runs with this version pending |
