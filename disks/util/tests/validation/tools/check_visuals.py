@@ -46,14 +46,16 @@ def composite_check(folder,color):
             'passed':uniform and consistent and distinct and changed}
 
 
-def enh_sprite_check(folder,palette):
+def enh_sprite_check(folder,palette,index=10):
     """Screen 10 (only captured when CAP_HI bit 1 is set): 40-column text,
     black background, 8 enhanced sprites. Sprite n at display x 16+64*(n&3),
     y 40 (n<4) or 100 (n>=4, expanded X and Y). Sprite pixel x shows value
-    x//3; value 0 is transparent. Uses enh_color from build.py."""
-    path=folder/'visual-10.png'
+    x//3; value 0 is transparent. Uses enh_color from build.py. Screen 11
+    (also needs hires): the same sprites over 320x200x16 stripes, colors 6
+    and 14, 8 pixels wide, with the 320-mode half-pixel delay."""
+    path=folder/f'visual-{index:02}.png'
     caps=json.loads((folder/'results.json').read_text()).get('capabilities',[0,0])
-    if not path.is_file() or not caps[1]&2: return None
+    if not path.is_file() or not caps[1]&2 or (index==11 and not caps[0]&0x80): return None
     import sys
     sys.path.insert(0,str(Path(__file__).resolve().parent))
     from build import enh_color
@@ -69,12 +71,17 @@ def enh_sprite_check(folder,palette):
     errors=[]; count=0
     for y in range(200):
         for ox in range(640):
-            expected=palette[expect.get((ox//2,y),0)]
+            if index==11:
+                x=max(0,(ox-1)//2)
+                background=0 if ox==0 else (6 if (x//8)%2==0 else 14)
+            else:
+                background=0
+            expected=palette[expect.get((ox//2,y),background)]
             actual=im.getpixel((32+ox,35+y))
             if actual!=expected:
                 count+=1
                 if len(errors)<8: errors.append({'x':ox,'y':y,'expected':expected,'actual':actual})
-    return {'visual':10,'active_pixels_checked':128000,'mismatches':count,'first_mismatches':errors,'passed':count==0}
+    return {'visual':index,'active_pixels_checked':128000,'mismatches':count,'first_mismatches':errors,'passed':count==0}
 
 
 def main():
@@ -114,6 +121,8 @@ def main():
                     if len(errors)<8: errors.append({'x':ox,'y':y,'expected':expected,'actual':actual})
         results.append({'visual':index,'active_pixels_checked':128000,'mismatches':count,'first_mismatches':errors,'passed':count==0})
     enh=enh_sprite_check(folder,palette)
+    if enh is not None: results.append(enh)
+    enh=enh_sprite_check(folder,palette,11)
     if enh is not None: results.append(enh)
     native=json.loads((folder/'results.json').read_text())
     result={'prg_sha256':native['prg_sha256'],'color':'rgb','palette_matches_requested_rgb':palette_ok,'palette':palette,'geometry':{'origin':[32,35],'size':[640,200],'phase_320':1},'checks':results,'yuv_screen':yuv,'passed':palette_ok and all(r['passed'] for r in results) and yuv['passed'],'manual_visuals':[1,2,6],'note':'Text attributes, 640 cell bitmap and enhanced multicolor require separate visual review; capture existence alone is not a pass.'}

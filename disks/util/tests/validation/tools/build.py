@@ -50,7 +50,7 @@ YUV_PATTERNS = [
 
 
 # Shown on the summary screen; change it for every published build.
-BENCH_VERSION = '2026-12-11'
+BENCH_VERSION = '2026-12-11B'
 
 
 class Bench:
@@ -87,8 +87,9 @@ class Bench:
         self.cases.append(dict(id=case_id, name=name, feature=feature, gate=gate))
         self.emit(f'; CASE {case_id}: {name}\ncase_{case_id}:\nlda #{case_id}\njsr begin_case')
         self.endlabel = self.label('endcase')
-        if gate:
-            address, mask = GATES[gate]
+        # A gate may name several capabilities joined by '+'; all are needed.
+        for name in (gate.split('+') if gate else []):
+            address, mask = GATES[name]
             run = self.label('supported')
             self.emit(f'lda ${address:04x}\nand #{mask}\nbne {run}\nlda #3\nsta $f0\njmp {self.endlabel}\n{run}:')
 
@@ -654,14 +655,34 @@ def enh_sprite_tests(b):
     b.end()
 
 
+def enh_hires_tests(b):
+    """Plane fetches while a hires mode uses video RAM for its display. The
+    planes sit above the 32000-byte bitmap: base $ec + pointer $0e = block
+    $fa ($7d00). Plane 1 alone, then plane 2 alone."""
+    for mode, name in ((0x50, '320x200x16'), (0x10, '80-column text')):
+        b.start(f'Enhanced sprite planes 1 and 2 fetched with {name} hires on', 'enh-sprites', 'enhspr+hires')
+        enh_sprite_setup(b)
+        b.write(0xd037, mode)
+        enh_regs(b, 1, 0xec)
+        for plane in (1, 2):
+            b.vfill(0x7d00, 0xff if plane == 1 else 0, 64)
+            b.vfill(0x7d40, 0xff if plane == 2 else 0, 64)
+            enh_collide(b, 3)
+        enh_regs(b, 0)
+        b.write(0xd037, 0)
+        b.end()
+
+
 def visual_tests(b):
     b.emit('visual_dispatch:')
-    for index in range(1,11):
+    for index in range(1,12):
         nxt = b.label('visual_next')
         b.emit(f'lda $e0\ncmp #{index}\nbne {nxt}')
-        if index == 10:
-            # Screen 10 needs enhanced sprites (CAP_HI bit 1).
+        if index >= 10:
+            # Screens 10-11 need enhanced sprites (CAP_HI bit 1); 11 also hires.
             b.emit(f'lda $c00b\nand #2\nbeq {nxt}')
+        if index == 11:
+            b.emit(f'lda $c00a\nbpl {nxt}')
         b.emit(f'jmp visual_{index}\n{nxt}:')
     b.emit('jmp summary')
     modes = [0x10,0x30,0x50,0x70,0x90,0xe0,0x50,0x50]
@@ -779,16 +800,36 @@ def visual_tests(b):
     b.write(0xd016,8)
     b.write(0xd011,0x1b)
     b.emit('jsr frame_wait\njsr frame_wait\njmp visual_ready')
-    # Screen 10: enhanced sprites over a blank 40-column text screen. Every
-    # sprite shows values 0-7 in 3-pixel bands (0 is transparent); sprite n
-    # has color register n, so each starts at a different extended palette.
-    # Sprites 0-3 normal size, 4-7 expanded in X and Y.
+    # Screens 10 and 11: enhanced sprites. Every sprite shows values 0-7 in
+    # 3-pixel bands (0 is transparent); sprite n has color register n, so
+    # each starts at a different extended palette. Sprites 0-3 normal size,
+    # 4-7 expanded in X and Y. Planes 1-2 in block $0f + base $ec = $fb
+    # ($7d80), clear of a 32000-byte bitmap. Screen 10: over a blank
+    # 40-column text screen. Screen 11 (needs hires too): the same sprites
+    # over 320x200x16 stripes (colors 6 and 14, 8 pixels wide).
     b.emit('visual_10:')
+    b.write(0xd020,10)
+    b.emit('jsr enh_visual_common')
+    b.write(0xd011,0x1b)
+    b.write(0xd015,0xff)
+    b.emit('jsr frame_wait\njsr frame_wait\njmp visual_ready')
+    b.emit('visual_11:')
+    b.write(0xd020,11)
+    b.emit('jsr enh_visual_common')
+    stripes=b.table(([0x66]*4+[0xee]*4)*20)
+    b.ptr(0,flags=1)
+    b.emit(f'ldy #200\nenh_stripe_rows:\nldx #0\nenh_stripe_line:\nlda {stripes},x\nsta $d03b\ninx\ncpx #160\nbne enh_stripe_line\ndey\nbne enh_stripe_rows')
+    b.write(0xd03f,0)
+    b.write(0xd037,0x50)
+    b.write(0xd011,0x1b)
+    b.write(0xd015,0xff)
+    b.emit('jsr frame_wait\njsr frame_wait\njmp visual_ready')
+    b.emit('visual_ready:\nnop\njmp menu_loop')
+    b.emit('enh_visual_common:')
     b.write(0xd015,0)
     b.write(0xd037,0)
     b.write(0xd038,0)
     b.write(0xd011,0)
-    b.write(0xd020,10)
     b.write(0xd021,0)
     b.emit('jsr test_palette')
     flat=[1+f%15 for f in range(32)]
@@ -799,9 +840,9 @@ def visual_tests(b):
     p0,p1,p2=enh_planes()
     plane0=b.table(p0)
     b.emit(f'ldx #63\nenh_plane0:\nlda {plane0},x\nsta $03c0,x\ndex\nbpl enh_plane0')
-    b.upload(0x0f*128,p1+p2)
+    b.upload(0xfb*128,p1+p2)
     for n in range(8):
-        b.ovwrite(SPRITE_ENH_BASE0+n,0)
+        b.ovwrite(SPRITE_ENH_BASE0+n,0xec)
     b.ovwrite(SPRITE_ENH_BASE_MSB,0)
     b.ovwrite(SPRITE_ENH,0xff)
     for n in range(8):
@@ -815,11 +856,8 @@ def visual_tests(b):
     b.emit('lda $dd00\nora #3\nsta $dd00')
     b.write(0xd018,0x14)
     b.write(0xd016,8)
-    b.write(0xd011,0x1b)
-    b.write(0xd015,0xff)
-    b.emit('jsr frame_wait\njsr frame_wait\njmp visual_ready')
-    b.emit('visual_ready:\nnop\njmp menu_loop')
-    # Screens 1-8 and 10: known, distinct, full-range RGB palette (R, G, B
+    b.emit('rts')
+    # Screens 1-8, 10 and 11: known, distinct, full-range RGB palette (R, G, B
     # at $40 + 4 * color; the fourth byte of each color is left alone).
     rgb=b.table([v for c in range(16) for v in ((c&3)*21,((c>>2)&3)*21,((c*3)&3)*21,0)])
     b.emit(f'test_palette:\nldy #0\ntest_palette_loop:\ntya\nand #3\ncmp #3\nbeq test_palette_skip\ntya\nclc\nadc #$40\nldx {rgb},y\njsr overlay_write\ntest_palette_skip:\niny\ncpy #64\nbne test_palette_loop\nrts')
@@ -853,7 +891,7 @@ def disk_image(prg):
 def main():
     build=ROOT/'build'; build.mkdir(exist_ok=True)
     b=Bench(); b.emit('tests:')
-    memory_tests(b); math_tests(b); dma_tests(b); blitter_tests(b); coproc_tests(b); palette_tests(b); badline_tests(b); collision_tests(b); yuv_palette_tests(b); enh_sprite_tests(b)
+    memory_tests(b); math_tests(b); dma_tests(b); blitter_tests(b); coproc_tests(b); palette_tests(b); badline_tests(b); collision_tests(b); yuv_palette_tests(b); enh_sprite_tests(b); enh_hires_tests(b)
     b.write(0xc004,1)
     b.emit('jmp summary')
     visual_tests(b)
@@ -877,7 +915,7 @@ def main():
     (build/'kawari-test.prg').write_bytes(prg)
     (build/'kawari-test.d64').write_bytes(disk_image(prg))
     (build/'symbols.json').write_text(json.dumps(symbols,indent=2)+'\n')
-    manifest={'format':1,'firmware':'1.20','cases':b.cases,'prg_sha256':hashlib.sha256(prg).hexdigest(),'load':origin,'end':origin+len(code),'case_count':len(b.cases),'visuals':['80-column attributes','640 cell bitmap','320x200x16','640x200x4','160x200x16','enhanced multicolor','sprite overlay','RGB palette pattern','YUV palette change (text mode)','enhanced sprites']}
+    manifest={'format':1,'firmware':'1.20','cases':b.cases,'prg_sha256':hashlib.sha256(prg).hexdigest(),'load':origin,'end':origin+len(code),'case_count':len(b.cases),'visuals':['80-column attributes','640 cell bitmap','320x200x16','640x200x4','160x200x16','enhanced multicolor','sprite overlay','RGB palette pattern','YUV palette change (text mode)','enhanced sprites','enhanced sprites over 320x200x16']}
     (build/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     table=['# Native case list','', 'Generated by `tools/build.py`. IDs below are hexadecimal, matching the C64 summary. Full diagnostics are in the native result buffer and VICE JSON.','', '| ID | Feature | Check | Required capability |','|---|---|---|---|']
     table += [f'| {c["id"]:02X} | {c["feature"]} | {c["name"]} | {c["gate"] or "extensions"} |' for c in b.cases]
